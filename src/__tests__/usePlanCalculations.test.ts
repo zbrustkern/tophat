@@ -28,18 +28,19 @@ describe('usePlanCalculations', () => {
 
       const data = calculateIncomeData(mockPlan);
 
-      expect(data.length).toBe(25);
+      expect(data.length).toBe(26);
+      expect(data[0]).toMatchObject({ balance: 100000, netContribution: 0 });
       
       // Year 1 expectations
-      expect(data[0].year).toBe(new Date().getFullYear() + 1);
-      expect(data[0].income).toBe(100000);
-      expect(data[0].takeHome).toBe(48000); // 100000 * 0.8 * 0.6
-      expect(data[0].netContribution).toBe(20000);
-      expect(data[0].balance).toBeCloseTo(108000 + 20000 / 12 * .08 / (1.08 ** (1/12) - 1), 5);
+      expect(data[1].year).toBe(new Date().getFullYear() + 1);
+      expect(data[1].income).toBe(100000);
+      expect(data[1].takeHome).toBe(48000); // 100000 * 0.8 * 0.6
+      expect(data[1].netContribution).toBe(20000);
+      expect(data[1].balance).toBeCloseTo(108000 + 20000 / 12 * .08 / (1.08 ** (1/12) - 1), 5);
       
       // Year 2 expectations
-      expect(data[1].income).toBe(103000);
-      expect(data[1].saveRate).toBeCloseTo(0.21); // auto-escalated
+      expect(data[2].income).toBe(103000);
+      expect(data[2].saveRate).toBeCloseTo(0.21); // auto-escalated
     });
   });
 

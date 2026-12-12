@@ -26,7 +26,7 @@ describe('useIncomeCalculations', () => {
   it('should correctly calculate take home pay in year 1', () => {
     const { result } = renderHook(() => useIncomeCalculations());
     const chartData = result.current.calculateIncomeData(mockPlan);
-    const year1 = chartData[0];
+    const year1 = chartData[1];
     
     // income = 100000
     // savings = 100000 * 0.20 = 20000 (pre-tax)
@@ -39,7 +39,7 @@ describe('useIncomeCalculations', () => {
   it('should correctly compound portfolio balance', () => {
     const { result } = renderHook(() => useIncomeCalculations());
     const chartData = result.current.calculateIncomeData(mockPlan);
-    const year1 = chartData[0];
+    const year1 = chartData[1];
     
     // year 1 start balance: 100000
     // netContribution: 100000 * 0.20 = 20000

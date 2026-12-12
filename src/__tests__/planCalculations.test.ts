@@ -25,10 +25,11 @@ describe('useIncomeCalculations', () => {
 
     const data = result.current.calculateIncomeData(plan);
     
-    expect(data).toHaveLength(25);
+    expect(data).toHaveLength(26);
+    expect(data[0]).toMatchObject({ year: new Date().getFullYear(), balance: plan.details.balance, netContribution: 0 });
     
     // First projection year
-    const firstYear = data[0];
+    const firstYear = data[1];
     expect(firstYear.year).toBe(new Date().getFullYear() + 1);
     expect(firstYear.income).toBe(100000);
     // netContribution = 0.20 * 100000 = 20000
@@ -61,10 +62,11 @@ describe('useIncomeCalculations', () => {
 
     const data = result.current.calculateIncomeData(plan);
     
-    expect(data).toHaveLength(25);
+    expect(data).toHaveLength(26);
+    expect(data[0]).toMatchObject({ year: new Date().getFullYear(), balance: plan.details.balance, netContribution: 0 });
     
     // First projection year
-    const firstYear = data[0];
+    const firstYear = data[1];
     expect(firstYear.year).toBe(new Date().getFullYear() + 1);
     expect(firstYear.income).toBe(120000);
     // netContribution = fixed saveAmount = 30000

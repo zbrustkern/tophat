@@ -7,6 +7,7 @@ import { doc, onSnapshot, setDoc } from 'firebase/firestore';
 import { firestoreFields } from '@/lib/firebase/planStorage';
 import type { GlobalSettings } from '@/types/chart';
 import { DEMO_SETTINGS } from '@/lib/demoEngine';
+import { selectionsCleared } from '@/lib/startingPoint';
 
 interface SettingsContextType {
   settings: GlobalSettings | null;
@@ -123,9 +124,15 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     }
   }, [scope, isCurrentScope, current, storageKey]);
 
+  const settings = scope.kind === 'demo' ? DEMO_SETTINGS : current?.settings ?? null;
+  // Guests only have the temporary plans from this tab. The stored guest preferences
+  // stay intact when the preview is cleared or the user switches profiles.
+  const effective = scope.kind === 'guest' && settings?.activePlans &&
+    Object.keys(settings.activePlans).length > 0 && selectionsCleared(settings.activePlans)
+    ? { ...settings, activePlans: {} } : settings;
   return (
     <SettingsContext.Provider value={{
-      settings: scope.kind === 'demo' ? DEMO_SETTINGS : current?.settings ?? null,
+      settings: effective,
       loading: scope.kind !== 'demo' && !current,
       error: current?.error ?? null,
       updateSettings,

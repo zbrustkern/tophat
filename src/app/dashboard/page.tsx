@@ -12,12 +12,12 @@ import { NextDollarRecommendations } from '@/components/NextDollarRecommendation
 import { useFinanceScope } from '@/contexts/FinanceScope';
 import { QuickStart } from '@/components/QuickStart';
 import { canStart, goals } from '@/lib/startingPoint';
-import { includedPlans, inclusion, retirementPreview } from '@/lib/dashboardPlans';
+import { includedPlans, inclusion } from '@/lib/dashboardPlans';
 import { projectSavings } from '@/lib/calculations/retirement';
 import { calculateCollegeData } from '@/lib/calculations/college';
 import { plannerPaths, planHref } from '@/hooks/usePlanNavigation';
 import type { Plan } from '@/types/chart';
-import { AreaChart, Area, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
+import { AreaChart, Area, ReferenceDot, ReferenceLine, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import { ArrowUpRight, Settings as SettingsIcon } from 'lucide-react';
 
 const COLORS = ['#D4AF37', '#88CABC', '#A2B9DB', '#BB8D57', '#B89745'];
@@ -56,7 +56,9 @@ export default function DashboardPage() {
   const { waterfall, totalAssets, trajectory, selected, manual, issues } = data;
   const allocations = data.allocations.filter(a => a.value > 0);
   const year = new Date().getFullYear();
-  const retirement = retirementPreview(selected, settings, year);
+  const { retirement, milestone, openingPoint } = data;
+  const projected = milestone && milestone.year > year ? milestone : null;
+  const assetPoint = projected ?? openingPoint;
   const source = selected.income[0];
   const known = data.incomeKnown;
   const billed = !!selected.budget && selected.budget.details.lineItems?.length > 0;
@@ -127,16 +129,27 @@ export default function DashboardPage() {
       </section>}
       <section className="grid gap-4 lg:grid-cols-[1.15fr_1fr]">
         <div className={panel + ' border-deco-gold/30 bg-gradient-to-br from-[#242218] to-[#101414]'}>
-          <p className={caption}>{retirement ? 'Initial retirement income · gross' : 'Assets and home equity'}</p>
+          <p className={caption}>{retirement ? 'Initial retirement income · gross' :
+            projected ? 'Assets and equity in ' + projected.year : 'Assets and equity today'}</p>
           <h2 className="my-2 break-words font-display text-3xl font-semibold text-deco-gold sm:text-4xl">
-            {retirement ? monthly(retirement.end.conservativeIncome) : allocations.length || totalAssets ? money(totalAssets) : '—'}
+            {retirement ? monthly(retirement.end.conservativeIncome) : milestone || data.allocations.length ? money(assetPoint.totalNetWorth) : '—'}
             {retirement && <span className="text-base text-zinc-300"> / month</span>}</h2>
           {retirement ? <>
-            <p className="text-sm text-zinc-200">{money(retirement.end.balance)} projected in {retirement.end.year} with {monthly(retirement.first.netContribution)}/mo in initial employee savings.</p>
+            <p className="text-sm text-zinc-200">{retirement.end.year === year
+              ? money(retirement.end.balance) + ' today. No further payroll deposits are projected.'
+              : money(retirement.end.balance) + ' projected in ' + retirement.end.year + ' with ' + monthly(retirement.first.netContribution) + '/mo in initial employee savings.'}</p>
             <p className="mt-2 text-xs text-zinc-400">From {retirement.pay.planName} alone. Excludes home equity and other accounts.</p>
             {retirement.gap !== null && <p className="mt-4 text-sm text-teal-200">{money(retirement.gap)}/mo additional saving to match your retirement goal under these assumptions.</p>}
             <Link className={action + ' mt-5'} href={open(retirement.pay)}>Explore your income <ArrowUpRight size={16}/></Link>
-          </> : <p className="text-sm text-zinc-400">Selected accounts and equity. Open an Income plan to compare individual retirement projections.</p>}
+          </> : <>
+            {(milestone || data.allocations.length > 0) && <p className="text-sm text-zinc-200">
+              {money(assetPoint.savingsBalance)} in financial assets{selected.house && ' and ' + money(assetPoint.homeEquity) + ' in home equity'}.
+            </p>}
+            {projected && <p className="mt-2 text-sm text-zinc-300">From {money(totalAssets)} today through the last projected paycheck.</p>}
+            {!!selected.portfolios.length && <p className="mt-2 text-xs text-zinc-400">Selected portfolios supply the starting balance. Retirement income depends on which assets you plan to use.</p>}
+            {selected.income.map(job => <Link key={job.id} className={action + ' mt-3 mr-4'} href={open(job)}>
+              Explore {job.planName} <ArrowUpRight size={16}/></Link>)}
+          </>}
         </div>
         <div className={panel}>
           <div className="flex flex-wrap justify-between gap-2"><h2 className="font-display text-lg">Monthly cash flow</h2>
@@ -183,30 +196,29 @@ export default function DashboardPage() {
             <CardTitle className="flex items-center justify-between">
               <span>Projected assets and equity</span>
             </CardTitle>
-            <CardDescription>Annual estimates assume payroll savings stop at retirement and exclude future spending from accounts.</CardDescription>
+            <CardDescription>Each job’s deposits stop at its own retirement date. Existing balances continue to earn the modeled return. Future withdrawals are excluded.</CardDescription>
           </CardHeader>
           <CardContent>
             <div className="h-[400px] w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={trajectory} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
+                <AreaChart data={[openingPoint, ...trajectory]} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
                   <defs>
                     <linearGradient id="colorSav" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="5%" stopColor="#D4AF37" stopOpacity={0.8}/>
                       <stop offset="95%" stopColor="#D4AF37" stopOpacity={0.1}/>
                     </linearGradient>
-                    <linearGradient id="colorCol" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#F9E596" stopOpacity={0.8}/>
-                      <stop offset="95%" stopColor="#F9E596" stopOpacity={0.1}/>
-                    </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#333" />
-                  <XAxis dataKey="age" tickFormatter={(val) => `Age ${val}`} stroke="#888" fontSize={12} />
+                  <XAxis dataKey="year" stroke="#888" fontSize={12} />
                   <YAxis tickFormatter={formatCurrency} stroke="#888" fontSize={12} />
-                  <Tooltip 
-                    formatter={(value: number) => `$${Math.round(value).toLocaleString()}`}
-                    labelFormatter={(label) => `Age ${label}`}
+                  <Tooltip
+                    formatter={money}
+                    labelFormatter={(label) => label === year ? 'Today' : String(label)}
                     contentStyle={{ borderRadius: '0.125rem', border: '1px solid #D4AF37', backgroundColor: '#0A0A0A', color: '#fff' }}
                   />
+                  {projected && <ReferenceLine x={projected.year} stroke="#88CABC" strokeDasharray="4 4"
+                    label={{ value: String(projected.year), position: 'insideTopRight', fill: '#88CABC', fontSize: 12 }}/>}
+                  {projected && <ReferenceDot x={projected.year} y={projected.totalNetWorth} r={5} fill="#88CABC" stroke="#101414" isFront />}
                   <Legend />
                   <Area type="monotone" dataKey="totalNetWorth" name="Assets and equity" stroke="#D4AF37" fill="url(#colorSav)" />
                 </AreaChart>

@@ -5,7 +5,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { usePlans } from "@/contexts/PlansContext";
 import { useSettings } from "@/contexts/SettingsContext";
 import type { GlobalSettings, IncomePlan } from '@/types/chart';
-import { projectIncome, retirementIncome } from '@/lib/calculations/retirement';
+import { incomeYears, projectIncome, retirementIncome } from '@/lib/calculations/retirement';
 import { usePlanManagement } from '@/hooks/usePlanManagement';
 import { IncomeChart } from "@/components/IncomeChart";
 import { Button } from "@/components/ui/button";
@@ -91,7 +91,7 @@ export default function IncomePlanner({
     } : {}),
   };
   const currentAge = (usesSettings ? inheritedSettings.currentAge : undefined) ?? plan.details.currentAge ?? 30;
-  const years = plan.details.timelineYears ?? (usesSettings ? inheritedSettings.retirementAge - currentAge : 25);
+  const years = incomeYears(plan, inheritedSettings);
   const resultPlan = comparison?.starting ?? calculatedPlan;
   const year = comparison?.year ?? new Date().getFullYear();
   const starting = resultPlan ? incomeResult(resultPlan, inheritedSettings, year) : null;
@@ -484,12 +484,12 @@ export default function IncomePlanner({
 function incomeResult(plan: IncomePlan, settings: GlobalSettings | null, year: number, horizon?: number) {
   const inherited = plan.details.useGlobalSettings !== false ? settings : null;
   const currentAge = inherited?.currentAge ?? plan.details.currentAge ?? 30;
-  const years = horizon ?? plan.details.timelineYears ?? (inherited ? inherited.retirementAge - currentAge : 25);
+  const years = horizon ?? incomeYears(plan, settings);
   const draw = inherited?.withdrawalRate ?? plan.details.withdrawalRate ?? 0.04;
   const tax = plan.details.retirementTaxRate;
   const chartData = projectIncome(plan, settings, year, years);
-  const first = years === 0 ? projectIncome(plan, settings, year, 1)[0] : chartData[0];
-  const balance = years === 0 ? plan.details.balance : chartData.at(-1)?.balance;
+  const first = chartData[1] ?? chartData[0];
+  const balance = chartData.at(-1)?.balance;
   if (!first || balance === undefined || ![balance, first.takeHome, first.netContribution, first.saveRate].every(Number.isFinite) ||
       !Number.isInteger(years) || years < 0 || years > 120 ||
       !Number.isFinite(currentAge) || currentAge < 0 || !Number.isFinite(draw) || draw < 0 || draw > 1 ||

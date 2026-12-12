@@ -6,10 +6,11 @@ import { ArrowRight, Check, ChevronDown, TrendingUp } from 'lucide-react';
 import { usePlans } from '@/contexts/PlansContext';
 import type { useFinanceScope } from '@/contexts/FinanceScope';
 import { db } from '@/lib/firebase/clientApp';
-import { createStartingPlans } from '@/lib/firebase/createStartingPlans';
+import { createStartingPlans, StartingPlansConflict } from '@/lib/firebase/createStartingPlans';
 import { goals, guestKey, previewStart, readGuestStart, startingDefaults, type StartingPoint } from '@/lib/startingPoint';
 import type { GlobalSettings, IncomeChartData } from '@/types/chart';
 import { Button } from '@/components/ui/button';
+import { plannerPaths, planHref } from '@/hooks/usePlanNavigation';
 
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2, minimumFractionDigits: 0 });
 const money = (n: number) => usd.format(n);
@@ -47,6 +48,7 @@ export function QuickStart({ settings, onDone, finance }: { settings: GlobalSett
   const [imported, setImported] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [conflict, setConflict] = useState<StartingPlansConflict | null>(null);
   const pending = useRef(false);
   const account = scope.kind === 'account';
   useEffect(() => {
@@ -63,7 +65,7 @@ export function QuickStart({ settings, onDone, finance }: { settings: GlobalSett
 
   function change(patch: Partial<StartingPoint>) {
     setInput(prev => ({ ...prev, ...patch }));
-    setError('');
+    if (!conflict) setError('');
   }
   function numberField(key: Exclude<keyof StartingPoint, 'targets' | 'frequency'>, label: string, placeholder?: string) {
     return <label className="block min-w-0 space-y-1.5 text-sm text-zinc-200">{label}
@@ -72,7 +74,7 @@ export function QuickStart({ settings, onDone, finance }: { settings: GlobalSett
     </label>;
   }
   async function save() {
-    if (!result || example || pending.current || !isCurrentScope()) return;
+    if (!result || example || conflict || pending.current || !isCurrentScope()) return;
     pending.current = true;
     setBusy(true);
     try {
@@ -88,9 +90,11 @@ export function QuickStart({ settings, onDone, finance }: { settings: GlobalSett
       if (onDone) onDone();
       else router.push('/dashboard');
     } catch (err) {
+      if (!isCurrentScope()) return;
+      if (err instanceof StartingPlansConflict) setConflict(err);
       pending.current = false;
       setBusy(false);
-      setError(account ? 'Could not create your plans. Your estimates are still here. Check your connection and retry.'
+      setError(err instanceof StartingPlansConflict ? err.message : account ? 'Could not create your plans. Your estimates are still here. Check your connection and retry.'
         : 'Allow tab storage to keep this preview, or continue exploring here.');
     }
   }
@@ -196,9 +200,14 @@ export function QuickStart({ settings, onDone, finance }: { settings: GlobalSett
         </div>}
         <div>
           {error && <p role="alert" className="mb-3 text-amber-300">{error}</p>}
-          <Button className="w-full bg-deco-gold text-slate-950" disabled={busy || example || !result} onClick={save}>
+          {conflict ? <Button asChild className="w-full">
+            <a href={conflict.existingPlan && conflict.existingPlan.planType !== 'inheritance'
+              ? planHref(plannerPaths[conflict.existingPlan.planType], '', conflict.existingPlan.id) : '/'}>
+              {conflict.existingPlan ? 'Open existing plan' : 'Reload My Plans'}
+            </a>
+          </Button> : <Button className="w-full bg-deco-gold text-slate-950" disabled={busy || example || !result} onClick={save}>
             {busy ? 'Saving…' : account ? 'Create my dashboard' : guestStart ? 'Update preview' : 'Preview my dashboard'} <ArrowRight className="ml-2" size={16}/>
-          </Button>
+          </Button>}
           <p className="mt-2 text-xs text-zinc-400">{account
             ? 'Saves editable plans and includes them in your household.'
             : 'Kept in this tab only. You can clear the preview anytime.'}</p>

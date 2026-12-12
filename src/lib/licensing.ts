@@ -47,9 +47,3 @@ export function hasFeatureAccess(role: UserRole = 'free', feature: FeatureKey): 
   if (role === 'free') return FREE_FEATURES.includes(feature);
   return feature === 'demo_mode';
 }
-
-export function generateAccessCode(recipientEmail: string): string {
-  const prefix = 'TOPHAT-2026';
-  const hash = Math.random().toString(36).substring(2, 8).toUpperCase();
-  return `${prefix}-${hash}`;
-}

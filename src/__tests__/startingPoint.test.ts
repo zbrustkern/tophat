@@ -120,20 +120,59 @@ describe('Creating the first saved household', () => {
   const db = {} as Firestore;
   const { plans } = buildStartingPlans(detailed, date);
   it('checks every destination before writing the batch of editable plans', async () => {
-    tx.get.mockResolvedValue({ exists: () => false });
+    tx.get.mockResolvedValue({ exists: () => false, data: () => undefined });
     await createStartingPlans(db, 'user', plans, () => true);
-    expect(tx.get).toHaveBeenCalledTimes(3);
+    expect(tx.get).toHaveBeenCalledTimes(4);
     expect(tx.set).toHaveBeenCalledTimes(3);
-    expect(tx.set.mock.invocationCallOrder[0]).toBeGreaterThan(tx.get.mock.invocationCallOrder[2]);
+    expect(tx.set.mock.invocationCallOrder[0]).toBeGreaterThan(tx.get.mock.invocationCallOrder[3]);
     expect(tx.set).toHaveBeenCalledWith('users/user/plans/starter-income', expect.objectContaining({
       membership: 'baseline', planType: 'income', userId: 'user'
     }));
   });
   it('refuses to overwrite a document or cross profiles during the read', async () => {
-    tx.get.mockResolvedValue({ exists: () => false }).mockResolvedValueOnce({ exists: () => true });
+    tx.get.mockResolvedValue({ exists: () => false, data: () => undefined }).mockResolvedValueOnce({ exists: () => true, data: () => ({ planType: 'income' }) });
     await expect(createStartingPlans(db, 'user', plans, () => true)).rejects.toThrow(/already exist/);
     await expect(createStartingPlans(db, 'user', plans, vi.fn().mockReturnValueOnce(true).mockReturnValue(false)))
       .rejects.toThrow(/changed/);
+    expect(tx.set).not.toHaveBeenCalled();
+  });
+});
+
+describe('Restarting a cleared household', () => {
+  const cleared = { incomePlanIds: [], incomePlanId: '', budgetPlanId: '', savingsPlanIds: [],
+    savingsPlanId: '', housePlanId: '', collegePlanIds: [], portfolioPlanId: '' };
+  const db = {} as Firestore;
+  const { plans } = buildStartingPlans(detailed, date);
+
+  it('only restarts after all existing selections, income and library entries are cleared', () => {
+    expect(canStart([], { ...settings, activePlans: cleared })).toBe(true);
+    expect(canStart([], { ...settings, activePlans: { ...cleared, savingsPlanId: 'old' } })).toBe(false);
+    expect(canStart([], { ...settings, activePlans: { ...cleared, collegePlanIds: ['old'] } })).toBe(false);
+    expect(canStart(plans, { ...settings, activePlans: cleared })).toBe(false);
+    expect(selectHousehold(plans, cleared).income).toEqual([]);
+  });
+
+  it('selects only generated baselines with the same transaction and preserves other empty categories', async () => {
+    const stored = { ...settings, activePlans: cleared };
+    tx.get.mockImplementation(async (path: string) => ({
+      exists: () => path.endsWith('/settings/global'), data: () => path.endsWith('/settings/global') ? stored : undefined
+    }));
+    await createStartingPlans(db, 'user', plans, () => true);
+    const call = tx.set.mock.calls.find(([path]) => path === 'users/user/settings/global')!;
+    expect(call).toEqual(['users/user/settings/global', { activePlans: {
+      incomePlanIds: ['starter-income'], savingsPlanIds: ['starter-retirement'], budgetPlanId: 'starter-budget'
+    } }, { merge: true }]);
+    const picked = selectHousehold(plans, { ...stored.activePlans, ...call[1].activePlans });
+    expect([picked.income[0].id, picked.budget?.id, picked.savings[0].id]).toEqual(plans.map(p => p.id));
+    expect(stored.activePlans).toEqual(cleared);
+  });
+
+  it('preserves selections changed by another tab while setup is open', async () => {
+    tx.get.mockImplementation(async (path: string) => ({
+      exists: () => path.endsWith('/settings/global'),
+      data: () => path.endsWith('/settings/global') ? { activePlans: { incomePlanIds: ['a'] } } : undefined
+    }));
+    await expect(createStartingPlans(db, 'user', plans, () => true)).rejects.toThrow(/changed during setup/);
     expect(tx.set).not.toHaveBeenCalled();
   });
 });

@@ -1,7 +1,7 @@
 import type { BudgetPlan, BudgetLineItem, GlobalSettings, Plan } from '@/types/chart';
 import { selectHousehold } from '@/lib/householdSelection';
 import { annualCashFlow } from '@/lib/calculations/cashFlow';
-import { projectIncome } from '@/lib/calculations/retirement';
+import { incomeYears, projectIncome } from '@/lib/calculations/retirement';
 import { calculateAnnualPropertyTax, monthlyPayment } from './useHouseCalculations';
 
 function calculateBudgetData(plan: BudgetPlan, settings: GlobalSettings | null, plans: Plan[], view = 'All') {
@@ -67,7 +67,10 @@ function calculateBudgetData(plan: BudgetPlan, settings: GlobalSettings | null, 
     !Object.hasOwn(plan.details, 'monthlyTakeHome') && selected.income.length > 0;
   const manual = localMode && !legacyLinked;
   const checks = manual ? [] : selected.income.flatMap(plan => {
-    const row = projectIncome(plan, settings, new Date().getFullYear(), 1)[0];
+    const years = incomeYears(plan, settings);
+    if (!Number.isInteger(years) || years < 0 || years > 120) return [];
+    const first = Math.min(years, 1);
+    const row = projectIncome(plan, settings, new Date().getFullYear(), first)[first];
     return row ? [{ plan, row }] : [];
   });
   if (!manual && checks.length < selected.income.length) issues.push('Check the inputs for an incomplete Income plan.');

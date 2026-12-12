@@ -31,9 +31,26 @@ export function startingDefaults(settings: GlobalSettings): StartingPoint {
   };
 }
 
-export function canStart(plans: Plan[], settings: GlobalSettings) {
-  return !plans.length && !settings.incomes?.some(i => i.amount > 0) &&
-    !Object.keys(settings.activePlans ?? {}).length;
+export function selectionsCleared(active: GlobalSettings['activePlans']) {
+  return Object.values(active ?? {}).every(value => value === undefined || value === '' ||
+    (Array.isArray(value) && value.length === 0));
+}
+
+export function canStart(plans: Plan[], settings: Partial<Pick<GlobalSettings, 'incomes' | 'activePlans'>>) {
+  return !plans.length && !settings.incomes?.some(i => i.amount > 0) && selectionsCleared(settings.activePlans);
+}
+
+/** Only opt freshly created baselines into categories where an explicit empty selection suppresses them. */
+export function starterSelectionPatch(active: GlobalSettings['activePlans'], plans: Plan[]) {
+  const patch: NonNullable<GlobalSettings['activePlans']> = {};
+  if (!active) return patch;
+  const income = plans.filter(p => p.planType === 'income').map(p => p.id);
+  const savings = plans.filter(p => p.planType === 'savings').map(p => p.id);
+  const budget = plans.find(p => p.planType === 'budget');
+  if (income.length && (active.incomePlanIds !== undefined || active.incomePlanId === '')) patch.incomePlanIds = income;
+  if (savings.length && (active.savingsPlanIds !== undefined || active.savingsPlanId === '')) patch.savingsPlanIds = savings;
+  if (budget && active.budgetPlanId === '') patch.budgetPlanId = budget.id;
+  return patch;
 }
 
 function amount(value: string, name: string, min = 0, max = 1e12) {
@@ -101,9 +118,9 @@ export function buildStartingPlans(input: StartingPoint, lastUpdated: Date) {
 
 export function previewStart(input: StartingPoint, now: Date) {
   const { pay, plans } = buildStartingPlans(input, now);
-  const rows = projectIncome(pay, null, now.getFullYear());
+  const rows = projectIncome(pay, null, now.getFullYear()).slice(1);
   const extra = Math.min(1, pay.details.saveRate + .02);
-  const alternate = projectIncome({ ...pay, details: { ...pay.details, saveRate: extra } }, null, now.getFullYear());
+  const alternate = projectIncome({ ...pay, details: { ...pay.details, saveRate: extra } }, null, now.getFullYear()).slice(1);
   const last = rows.at(-1);
   const end = alternate.at(-1);
   if (!last || !end || !Number.isFinite(last.conservativeIncome)) throw new Error('Check your assumptions.');

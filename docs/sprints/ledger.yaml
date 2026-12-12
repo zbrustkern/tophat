@@ -19,3 +19,8 @@ sprints:
     status: done
     created: "2026-12-12T15:19:09+00:00"
     updated: "2026-12-12T15:19:09+00:00"
+  - id: SPRINT-0005
+    title: Make household projections and account actions trustworthy
+    status: done
+    created: "2026-12-12T15:33:16+00:00"
+    updated: "2026-12-12T15:40:00+00:00"

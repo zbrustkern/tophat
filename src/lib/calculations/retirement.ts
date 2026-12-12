@@ -15,15 +15,28 @@ export function retirementIncome(balance: number, withdrawalRate: number, taxRat
   return balance * withdrawalRate * (1 - taxRate);
 }
 
+export function incomeYears(plan: IncomePlan, settings: GlobalSettings | null | undefined) {
+  const inherited = plan.details.useGlobalSettings !== false && settings;
+  return plan.details.timelineYears ?? (inherited ? Math.max(0, inherited.retirementAge - inherited.currentAge) : 25);
+}
+
+// Match Savings: index zero is today's balance, with no payroll, growth or deposit.
+// Index i > 0 contains flows during year i and the closing balance after 12 deposits.
 export function projectIncome(plan: IncomePlan, settings: GlobalSettings | null | undefined, year: number, horizon?: number) {
   const d = plan.details;
   const inherited = d.useGlobalSettings !== false ? settings : null;
   const rate = inherited?.returnRate ?? d.returnRate;
   const withdrawal = inherited?.withdrawalRate ?? d.withdrawalRate ?? .04;
-  const years = horizon ?? d.timelineYears ?? (inherited ? inherited.retirementAge - inherited.currentAge : 25);
+  const years = horizon ?? incomeYears(plan, settings);
   if (!Number.isInteger(years) || years < 0 || years > 120 || !Number.isFinite(d.raiseRate) ||
       withdrawal <= 0 || withdrawal > 1 || (!inherited && (!Number.isFinite(d.taxRate) || d.taxRate < 0 || d.taxRate > 1))) return [];
-  const rows: IncomeChartData[] = [];
+  if (!Number.isFinite(d.balance) || d.balance < 0 || !Number.isFinite(withdrawal) ||
+      !Number.isFinite(rate) || rate <= -1) return [];
+  const rows: IncomeChartData[] = [{
+    year, balance: d.balance, conservativeIncome: retirementIncome(d.balance, withdrawal),
+    income: 0, takeHome: 0, netContribution: 0, employerMatchAmount: 0, capitalIncome: 0,
+    raiseRate: 0, saveRate: 0, taxRate: 0, portfolioReturn: 0
+  }];
   let pay = d.income;
   let savings = d.saveRate;
   let balance = d.balance;
@@ -37,8 +50,7 @@ export function projectIncome(plan: IncomePlan, settings: GlobalSettings | null 
   for (let i = 0; i < Math.min(120, years); i++) {
     const shock = profile?.shocks.find(s => i === (start ?? 0) + s.yearOffset);
     const growth = shock?.returnModifier ?? rate;
-    if (!Number.isFinite(growth) || growth <= -1 || !Number.isFinite(pay) || pay < 0 ||
-        !Number.isFinite(balance) || balance < 0 || !Number.isFinite(withdrawal)) return [];
+    if (!Number.isFinite(growth) || growth <= -1 || !Number.isFinite(pay) || pay < 0) return [];
     const deposit = Math.max(0, Math.min(pay, d.saveMode === 'fixed' ? d.saveAmount ?? 0 : savings * pay));
     if (!Number.isFinite(deposit)) return [];
     const fraction = pay ? deposit / pay : 0;

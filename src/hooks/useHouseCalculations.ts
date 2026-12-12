@@ -1,4 +1,5 @@
 import type { GlobalSettings, HouseDetails, HousePlan } from '@/types/chart';
+import { effectiveMonthlyRate } from '@/lib/math/schedule';
 
 export interface HouseChartData {
   month: number;
@@ -57,6 +58,7 @@ export function useHouseCalculations() {
     const appreciation = plan.details.appreciationRate ?? 0.03;
     let homeValue = plan.details.currentValue ?? plan.details.currentLoanBalance ?? 0;
     if (!mortgage || !Number.isFinite(appreciation) || appreciation < -1 || !Number.isFinite(homeValue) || homeValue < 0) return [];
+    const monthlyAppreciation = appreciation === -1 ? -1 : effectiveMonthlyRate(appreciation);
     const { principal, baseTerm, baseRate, scenarioTerm, scenarioRate, basePayment, scenarioPayment } = mortgage;
     const currentYear = new Date().getFullYear();
     const currentAge = settings?.currentAge ?? 30;
@@ -90,7 +92,7 @@ export function useHouseCalculations() {
       scenarioInterest += alternativeInterest;
       balance = month + 1 >= baseTerm ? 0 : Math.max(0, balance + baseInterest - basePayment);
       scenarioBalance = month + 1 >= scenarioTerm ? 0 : Math.max(0, scenarioBalance + alternativeInterest - scenarioPayment);
-      homeValue *= 1 + appreciation / 12;
+      homeValue *= 1 + monthlyAppreciation;
     }
     return data;
   };

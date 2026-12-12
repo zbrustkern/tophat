@@ -41,8 +41,10 @@ describe('independent projections and household boundaries', () => {
       const forward = projectIncome({ ...salary, details: { ...salary.details, returnRate: rate,
         saveMode: 'fixed', saveAmount: inverse.requiredSavings } }, null, 2026);
       expect(inverse.requiredSavings / 12).toBeCloseTo(rate ? 705.05 : 1005, 2);
-      expect(forward[9].year).toBe(inverse.chartData[10].year);
-      expect(forward[9].conservativeIncome / 12).toBeCloseTo(402, 8);
+      expect(forward.map(row => row.year)).toEqual(inverse.chartData.slice(0, 11).map(row => row.year));
+      expect(forward[0]).toMatchObject({ balance: 0, netContribution: 0, employerMatchAmount: 0 });
+      expect(forward[10].year).toBe(inverse.chartData[10].year);
+      expect(forward[10].conservativeIncome / 12).toBeCloseTo(402, 8);
       expect(inverse.chartData[10].balance).toBeCloseTo(120600);
     }
     const taxed = projectSavings({ ...goal, details: { ...goal.details, desiredIncome: 4800, taxRate: .2 } }, null, [], 2026);

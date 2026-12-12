@@ -3,6 +3,7 @@ import { useBudgetCalculations } from './useBudgetCalculations';
 import { selectHousehold } from '@/lib/householdSelection';
 import { portfolioTotal } from '@/lib/portfolioValue';
 import { projectIncome } from '@/lib/calculations/retirement';
+import { retirementPreview } from '@/lib/dashboardPlans';
 import { annualCashFlow } from '@/lib/calculations/cashFlow';
 import { useHouseCalculations } from './useHouseCalculations';
 
@@ -35,7 +36,7 @@ export function useMasterCalculations() {
     const estimate = selected.income.length === 1
       ? selected.income[0].details : undefined;
     const currentAge = estimate?.useGlobalSettings === false ? estimate.currentAge ?? settings.currentAge : settings.currentAge;
-    const workingYears = estimate?.timelineYears ?? Math.max(0, settings.retirementAge - settings.currentAge);
+    const householdYears = Math.max(0, settings.retirementAge - settings.currentAge);
     const home = selected.house ? calculateHouseData(selected.house, settings, 480) : [];
     const accounts = selected.portfolios.map(p => ({
       name: p.planName, value: portfolioTotal(p.details), rate: p.details.targetAnnualReturn ?? settings.returnRate
@@ -52,20 +53,26 @@ export function useMasterCalculations() {
     }
     const streams = selected.income.map(plan => {
       const details = accounts.length ? { ...plan.details, balance: 0 } : plan.details;
-      return { plan, rows: projectIncome({ ...plan, details }, settings, year, Math.min(40, workingYears)) };
+      const rows = projectIncome({ ...plan, details }, settings, year);
+      if (!rows.length) issues.push('Check projection assumptions for ' + plan.planName + '.');
+      return { plan, rows };
     });
+    const retirement = retirementPreview(selected, settings, year, streams[0]?.rows);
+    const lastPayYear = streams.length ? Math.max(0, ...streams.map(s => s.rows.length - 1)) : householdYears;
     const trajectory: MasterTrajectoryPoint[] = [];
     for (let i = 0; i < 40; i++) {
-      const checks = streams.flatMap(({ plan, rows }) => rows[i] ? [{ plan, row: rows[i] }] : []);
-      const flow = i === 0 ? waterfall : annualCashFlow(checks, i < workingYears ? settings : null,
-        i < workingYears ? budget : undefined, waterfall.annualCoreBudget);
-      // One path per selected asset. A goal referencing an account adds no second asset.
-      let savingsBalance = accounts.reduce((sum, a) => sum + a.value * (1 + a.rate) ** (i + 1), 0);
+      const elapsed = i + 1;
+      const checks = streams.flatMap(({ plan, rows }) => rows[elapsed] ? [{ plan, row: rows[elapsed] }] : []);
+      // After all jobs stop, an empty paycheck list must not revive the Settings salary.
+      const working = streams.length ? checks.length > 0 : elapsed <= householdYears;
+      const flow = i === 0 ? waterfall : annualCashFlow(checks, working ? settings : null,
+        working ? budget : undefined, waterfall.annualCoreBudget);
+      let savingsBalance = accounts.reduce((sum, a) => sum + a.value * (1 + a.rate) ** elapsed, 0);
       for (const { plan, rows } of streams) {
-        const end = rows[rows.length - 1];
+        const end = rows.at(-1);
+        if (!end) continue;
         const rate = plan.details.useGlobalSettings === false ? plan.details.returnRate : settings.returnRate;
-        savingsBalance += rows[i]?.balance ?? (end?.balance ?? (accounts.length ? 0 : plan.details.balance)) *
-          (1 + rate) ** (i + 1 - rows.length);
+        savingsBalance += rows[elapsed]?.balance ?? end.balance * (1 + rate) ** (elapsed - (rows.length - 1));
       }
       const homeEquity = home[(i + 1) * 12]?.equity ?? home[home.length - 1]?.equity ?? 0;
       trajectory.push({
@@ -75,7 +82,15 @@ export function useMasterCalculations() {
         netCashFlow: flow.netCashFlow, savingsBalance, homeEquity, totalNetWorth: savingsBalance + homeEquity
       });
     }
-    return { waterfall, totalAssets, allocations, trajectory, issues, selected, incomeSource, incomeKnown, manual };
+    const openingPoint = {
+      year, age: currentAge, totalNetWorth: totalAssets,
+      homeEquity: home[0]?.equity ?? 0, savingsBalance: totalAssets - (home[0]?.equity ?? 0)
+    };
+    // Use the exact plotted point. Never substitute the chart's final year for a later retirement.
+    const milestone = streams.length && streams.every(s => s.rows.length) && lastPayYear <= trajectory.length
+      ? (lastPayYear === 0 ? openingPoint : trajectory[lastPayYear - 1]) : null;
+    return { waterfall, totalAssets, allocations, trajectory, issues, selected, incomeSource, incomeKnown, manual,
+      retirement, openingPoint, milestone };
   }
   return { calculateMasterData };
 }
