@@ -1,0 +1,53 @@
+# Sprint 0012 · See the cost today and the result later
+
+Planned · December 12, 2026 · Codex review of staging `a85718a` · Final design pass for this release
+
+## Pyramid Index
+
+- **L0** · Change one amount, see both consequences together and know whether the original is safe.
+- **L1** · Fix money display first. Use College to prove the interaction on a phone. Apply shared controls and chart conventions to the remaining gaps, preserving independent planners and the household workflow.
+- **L2** · [Staging evidence](#staging-evidence) · [Implementation plan](#implementation-plan) · [Definition of done](#definition-of-done)
+
+## Overview
+
+Follow [Tophat design system v1.0](../design-system.md) and its [mobile study](../design/college-comparison-mobile.png). The December 12 design review covered an earlier build, `f9095e9`. Check the current experience before replacing anything. Quick Start’s immediate answer, College’s stable starting point, the two retirement questions and explicit household adoption are worth keeping.
+
+## Staging evidence
+
+[Current phone layout](evidence/SPRINT-0012/college-before-390.png) · [Current desktop layout](evidence/SPRINT-0012/college-before-1440.png)
+
+Chrome checks used synthetic guest or demo data, staging GET requests only and 844 px viewport height. The 14 states covered 12 routes at 320, 390, 768 and 1440 CSS px. Page width fit throughout. This checks document overflow only. Clipping inside cards, actual phone keyboards, signed-in settings, screen readers and zoom still need testing.
+
+| Area | Evidence from staging or source | Decision |
+| --- | --- | --- |
+| First visit | My Plans and Dashboard start with an income question and a nearby phone estimate. Switching 100000 annual to monthly and back produced 8333.33333333 and 99999.99999996 in the input. | Keep the entry flow. Preserve the entered amount across unit changes and give money a consistent display rule. |
+| College | At 390 px the monthly field began at y=735 and the projected amount at y=1265. At 320 px they began at 811 and 1341. The wide layout pairs them. Reset correctly restored $100 and $12,000. | Bring the result and Reset to the edit. Keep the table and chart below. |
+| Income and Savings | At 390 px Calculate began at y=2139 and 1751 respectively. The new Savings monthly goal read 8333.333333333334. | Lead with each question and a small set of controls. Put secondary assumptions below the first useful answer. |
+| Dashboard and Budget | The old 768 px page overflow did not recur. Budget now leads with monthly spending. | Keep the responsive structure. Check long names, seven-digit amounts, unknown bills, provisional income and transfer attribution inside each panel. |
+| Wallet and Airline Status | Both page headings now render near white. Wallet still uses pale result panels in the source. | Keep the title fixes. Check actual populated results, header contrast, empty states and category values. |
+| Shared shell | Source still forces navy fields, duplicates New Plan actions, uses the same icon for Dashboard and My Plans, and lacks current-page semantics. | Fix shared primitives once. Keep the hat, Outfit, Inter and one restrained brass detail. |
+
+Guest routes were My Plans, Dashboard, College, Savings, Income, Budget, House, Onboarding and Settings. Demo routes were Dashboard, Budget, Wallet, Airline Status and Portfolio. The comparison screenshots use the acceptance fixture below.
+
+## Implementation plan
+
+1. **Protect the numbers.** Share display and editing behavior across Quick Start, Income, Savings and Budget. Retain original units and precision until an intentional edit. Format on blur, accept exact keyboard input and distinguish blank, zero, unavailable, stale and negative amounts. Never convert display text back into a saved value on a unit toggle. Add round-trip tests before switching callers.
+2. **Prove the mobile comparison.** In College, use a compact plan switcher with one creation action. Group the exact deposit, estimated balance at enrollment, monthly change, remaining gap, baseline safety and Reset. Show assumptions and accessible detail immediately below. Keep the enrollment age, date and dollar basis visible. Apply the same interaction to “What could my current savings provide?” and “How much do I need to save?” Keep both URLs and saved types.
+3. **Finish the shared system.** Define the guide’s semantic colors in global CSS and expose them in Tailwind and charts. Replace blanket field overrides. Check autofill, inherited values, focus, errors and disabled states. Use one primary action per task. Give destinations real links, distinct icons, current-page semantics and an accessible mobile menu. Keep promotion outside the planner task. Use dashed blue for the baseline and solid gold for a proposed change, plus text, units and an accessible table.
+4. **Check the remaining surfaces.** Review My Plans, optional onboarding, House, Budget, Wallet, Airline, Portfolio, Settings, authentication and Admin. Use consistent task names and quiet supporting controls. On Dashboard keep material caveats beside affected amounts, put routine details under “What’s counted?” and link directly to corrections. Review Next Dollar and adoption at phone widths. Preview, save a scenario, include a plan, adopt and reverse must remain distinct actions.
+
+## Files and boundaries
+
+Start with [global CSS](../../src/app/globals.css), [Tailwind](../../tailwind.config.ts), [shared controls](../../src/components/ui/), [fields](../../src/components/PlanFormElements.tsx), [navigation](../../src/components/NavBar.tsx) and [plan selection](../../src/components/PlanSelector.tsx). Migrate [Quick Start](../../src/components/QuickStart.tsx) and [College](../../src/components/CollegePlanner.tsx) first. Reuse existing calculator outputs for the headline, chart and table. Preserve the current editor lifecycle and write boundaries. No new calculator, investment strategy, data migration or auth changes belong in this sprint.
+
+## Definition of done
+
+- [ ] Guest Quick Start accepts annual $100,000, shows $8,333.33 monthly when idle and returns to exactly $100,000 after repeated toggles. A deliberate monthly edit of $8,333.33 means $99,999.96 annually. An untouched field must preserve the original. Check the same distinction in Savings.
+- [ ] College at ages 8 to 18, $0 opening, 0% return and $60,000 enrollment-year goal shows $12,000 at $100/month. Changing to $500 shows **$400 more each month, $48,000 more at enrollment, goal met**. The original stays at $12,000. Confirm no change at $100, a $60,000 gap at $0, a $36,000 excess at $800 and a working Reset. No comparison writes.
+- [ ] At 390 × 844 the active amount and answer fit together without scrolling past assumptions. Verify at 320, 390, 768 and 1440 px, with long names, large balances, a phone keyboard, 200% text and 400% browser zoom. Check focus order, dialog focus return, reduced motion, keyboard actions, contrast and charts without hover or color using the [review checklist](../design-system.md#review-checklist).
+- [ ] Test loading, failure and retry without lost edits. Repeat the staging demo and signed-in adoption checks in the [release plan](ROADMAP.md#release-coordination). Include narrow and wide after screenshots and regression tests. Keep financial calculations and original documents unchanged.
+- [ ] Ask a first-time tester to start from pay alone, compare the two College deposits and reset. Record their explanation of today’s cost, the later outcome and what was saved. Record any untested states separately.
+
+## Dependencies and risks
+
+Apply the guide to all intervening work. Schedule this pass after the Sprint 0011 research review. An optional strategy interface needs its own decision and need not block this sprint. Shared styling changes can regress older tools, so review each group before moving on. Do not change the financial model to make a result easier to display.

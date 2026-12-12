@@ -3,7 +3,7 @@
 ## Pyramid Index
 
 - **L0** · Find out whether the tactical rule adds value after costs.
-- **L1** · Start with an offline Python comparison using timestamped, documented historical data. Use the results to build a reproducible comparison view.
+- **L1** · Start with an offline Python comparison using timestamped, documented historical data. Review the results before deciding whether to build a comparison view.
 - **L2** · [Implementation plan](#implementation-plan) · [Acceptance](#acceptance)
 
 ## Implementation plan
