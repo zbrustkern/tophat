@@ -149,6 +149,7 @@ service cloud.firestore {
              (!('stateOfResidence' in request.resource.data) || (request.resource.data.stateOfResidence is string && request.resource.data.stateOfResidence.size() <= 50)) &&
              (!('payors' in request.resource.data) || (request.resource.data.payors is list && request.resource.data.payors.size() <= 50)) &&
              (!('incomes' in request.resource.data) || (request.resource.data.incomes is list && request.resource.data.incomes.size() <= 50)) &&
+             (!('householdPolicy' in request.resource.data) || request.resource.data.householdPolicy is map) &&
              (!('goalShares' in request.resource.data) || (request.resource.data.goalShares is list && request.resource.data.goalShares.size() <= 100)) &&
              (!('activePlans' in request.resource.data) || request.resource.data.activePlans is map);
     }

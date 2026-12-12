@@ -163,7 +163,7 @@ function Experiment({ context, onExit, onReset }: { context: ContributionContext
           {useDraw && <PolicyNumber label="Decline from peak (%)" max={100} value={draw} onChange={setDraw}/>}
         </div>
       </div>
-      {overlay && <p className="text-sm text-zinc-300">VIX 20 is neutral. Each point above 20 lowers the cash target by one percentage point. Each point below raises it by one. A 4% drawdown lowers the target by one point. The combined shift is limited to five percentage points before cash protections.</p>}
+      {overlay && <p className="text-sm text-zinc-300">VIX 20 is neutral. Each point above 20 lowers the cash target by one percentage point. Each point below raises it by one. A 4% drawdown lowers the target by one point. The combined shift is limited to five percentage points and applies to both account and enabled household targets before cash protections.</p>}
       {tactical && <div className="space-y-2 border-l-2 border-deco-gold pl-3">
         <p className="font-semibold">Tactical illustration · {money(invested(tactical.changes))} invested · {money(tactical.changes.cash)} held in cash</p>
         <p className="text-sm">Cash target shift before protections · {Number((100 * tactical.tilt).toFixed(2))} points</p>

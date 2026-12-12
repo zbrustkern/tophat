@@ -146,3 +146,25 @@ it('does not add an emergency goal to its own protected reserve a second time', 
   expect(c.warnings).toEqual([]);
   expect(projectContribution({ account: c.account, deposit: 500 })).toMatchObject({ floorShortfall: 0, changes: { cash: 500 } });
 });
+
+it.each([{ vix: 35 }, { drawdown: .2 }])('tilts both cash targets without reducing protected cash for %o', overlay => {
+  const a = { ...account, amounts: { ...account.amounts, cash: 80 }, cashPercent: 10 };
+  const household = { others: [], policy: { ...policy, locations: [], cashPercent: 10 } };
+  const scenario = { account: a, household, deposit: 25 };
+  expect(projectContribution(scenario).changes.cash).toBe(25);
+  const r = projectContribution({ ...scenario, ...overlay });
+  expect(r.changes.cash).toBe(0);
+  expect(r.household?.target.cash).toBe(55.25);
+  const floored = projectContribution({ ...scenario, ...overlay, account: { ...a, floor: 100 } });
+  expect(floored.changes.cash).toBe(20);
+  expect(floored.household?.target.cash).toBe(100);
+});
+
+it('uses normalized claims at zero principal and assigns the last cent once', () => {
+  const a = { ...plan, details: { ...plan.details, currentCash: 0, currentEquity: 0, cashFloor: 0 } };
+  const b = { ...a, id: 'q' };
+  const linked = { ...goal, details: { ...goal.details, linkedPortfolioIds: ['p','q'], targetAmount: 1000.01 } };
+  const config = { ...settings, goalShares: [{ accountId: 'p', goalId: 'g', share: .6 }, { accountId: 'q', goalId: 'g', share: .4 }] };
+  expect(contributionContext(a, [b, a, linked], config).account.floor).toBe(600.01);
+  expect(contributionContext(b, [a, b, linked], config).account.floor).toBe(400);
+});

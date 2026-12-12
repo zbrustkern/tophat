@@ -1,6 +1,6 @@
 import type { ContributionPolicy, GlobalSettings, HouseholdPolicy, Plan, RebalancePlan } from '@/types/chart';
 import { selectHousehold } from './householdSelection';
-import { householdGoal } from './goalFunding';
+import { householdGoal, type FundingSource } from './goalFunding';
 import { classes, type Account, total, speculativeValue } from './calculations/contribution';
 import { portfolioModel, defaultSpeculativeCap } from './calculations/portfolio';
 import { todayDate } from './calculations/college';
@@ -50,6 +50,24 @@ export function defaultHouseholdPolicy(accounts: Account[]): HouseholdPolicy {
     cashPercent: balance ? Number((cash / balance * 100).toFixed(4)) : 0, excluded: [], locations: [] };
 }
 
+// Assign integer cents once across the linked accounts. With no opening
+// principal, normalize the explicit claims instead of assuming equal amounts.
+function milestoneShare(sources: FundingSource[], goalId: string, accountId: string, target: number, opening: number) {
+  const rows = sources.flatMap(source => {
+    const share = source.claims.find(c => c.goal.id === goalId)?.share;
+    return share ? [{ id: source.account.id, weight: opening > 0 ? share * source.available : share }] : [];
+  }).sort((a, b) => a.id.localeCompare(b.id));
+  const sum = rows.reduce((n, row) => n + row.weight, 0);
+  const cents = Math.ceil(target * 100 - 1e-7);
+  let through = 0;
+  for (const row of rows) {
+    const prior = through;
+    through += row.weight;
+    if (row.id === accountId) return (Math.round(cents * through / sum) - Math.round(cents * prior / sum)) / 100;
+  }
+  return 0;
+}
+
 export type Withdrawal = { name: string; months: number; amount: number | null };
 export function contributionContext(plan: RebalancePlan, plans: Plan[], settings: GlobalSettings | null, asOf = todayDate()) {
   const local = contributionAccount(plan, asOf);
@@ -87,8 +105,7 @@ export function contributionContext(plan: RebalancePlan, plans: Plan[], settings
       // Reserve only this account's share of the need. A retirement balance
       // is a capital target, so protect its assigned principal at the milestone.
       const amount = goal.planType === 'savings' && goal.details.goalType === 'income_stream'
-        ? assigned : funding.opening > 0 ? funding.target * (assigned / funding.opening)
-          : funding.target / selected.funding.filter(s => s.claims.some(c => c.goal.id === goal.id && c.share)).length;
+        ? assigned : milestoneShare(selected.funding, goal.id, p.id, funding.target, funding.opening);
       const protectedAmount = Math.ceil(amount * 100 - 1e-7) / 100;
       a.floor += protectedAmount;
       if (p.id === plan.id) withdrawals.push({ name: goal.planName, months, amount: protectedAmount });

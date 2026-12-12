@@ -135,8 +135,10 @@ export function projectContribution({ account, deposit, household, vix, drawdown
       otherProtected += other.reserve ? values.cash : Math.min(cents(other.floor), values.cash);
     }
     const all = total(combined) + budget;
+    const baseCash = household.policy.cashPercent / 100;
+    const householdTilt = account.reserve ? 0 : cashTilt(baseCash, vix, drawdown);
     const required = Math.min(all, Math.max(otherProtected + Math.min(balance, floor),
-      Math.round(all * household.policy.cashPercent / 100)));
+      Math.round(all * (baseCash + householdTilt))));
     householdTarget = targets(household.policy, all, required);
     // Other accounts' cash cannot meet the destination's own floor.
     cashNeeded = Math.max(cashNeeded, required - combined.cash);
