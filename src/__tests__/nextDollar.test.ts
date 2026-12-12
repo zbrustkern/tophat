@@ -160,3 +160,26 @@ it('does not invent a tax effect for an after-tax payroll deduction', () => {
   const r = nextDollar(facts([budget, job]), { ...preview([payroll]), payrollCeiling: 15000 });
   expect(proposal(r.outcomes[0])).toMatchObject({ gross: 250, cost: 250, tax: 0, match: 0 });
 });
+
+it.each(['preTax', 'postTax'] as const)('permits direct bank deposits to %s with explicit room and no payroll assumptions', taxType => {
+  const retirement: RebalancePlan = { ...portfolio, details: { ...portfolio.details, taxType } };
+  for (const plans of [[budget, retirement], [modeled, pay, retirement]]) {
+    const f = facts(plans);
+    const bank: Priority = { ...account, channel: 'bank', room: 4800 };
+    const r = nextDollar(f, preview([account, { ...account, channel: 'payroll' }, bank]));
+    expect(r.outcomes[0]).toHaveProperty('issue');
+    expect(r.outcomes[1]).toHaveProperty('issue');
+    expect(proposal(r.outcomes[2])).toMatchObject({ gross: 400, cost: 400, tax: 0, match: 0 });
+  }
+});
+
+it('propagates earlier simulated holdings into the next household allocation without mutating plans', () => {
+  const second = { ...portfolio, id: 'p2' };
+  const policy = { weights: { equity: 60, bond: 40, crypto: 0 }, cashPercent: 8, band: 2, locations: [], excluded: [] };
+  const f = facts([budget, portfolio, second], { ...settings, householdPolicy: policy });
+  const before = JSON.stringify(f);
+  const r = nextDollar(f, preview([account, { ...account, accountId: second.id }]));
+  const [a, b] = r.outcomes.map(row => proposal(row).allocation!);
+  expect(b.household!.before).toEqual(a.household!.after);
+  expect(JSON.stringify(f)).toEqual(before);
+});

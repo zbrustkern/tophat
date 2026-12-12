@@ -27,16 +27,23 @@ function Destination({ facts, p, edit }: { facts: NextDollarFacts; p: Priority; 
   const account = facts.accounts.find(a => a.account.id === p.accountId);
   const wrapper = account?.account.wrapper;
   const job = facts.jobs.find(j => j.id === p.jobId);
-  const viaPayroll = wrapper === 'preTax' || wrapper === 'postTax' || p.kind === 'payroll';
+  const retirementAccount = wrapper === 'preTax' || wrapper === 'postTax';
+  const viaPayroll = p.channel === 'payroll' || p.kind === 'payroll';
   const canAssignJob = viaPayroll || (goal?.retirement && !goal.linked);
   return <>
     {goal && !goal.issue && goal.required !== null && <p>Target · {money(goal.required)}/mo over {goal.months} months before existing deposits.</p>}
     <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-3">
       {(p.kind === 'account' || goal?.linked) && <label className="grid min-w-0 gap-1">Destination account
-        <select className={field} value={p.accountId ?? ''} onChange={e => edit({ accountId: e.target.value, jobId: undefined, room: undefined, employeeCeiling: undefined, matchOnly: false, eligible: false, funded: undefined })}>
+        <select className={field} value={p.accountId ?? ''} onChange={e => edit({ accountId: e.target.value, channel: 'bank', jobId: undefined, room: undefined, employeeCeiling: undefined, matchOnly: false, eligible: false, funded: undefined })}>
           <option value="">Choose an account</option>
           {facts.accounts.filter(a => !goal || goal.eligible.includes(a.account.id)).map(({ account: a }) =>
             <option key={a.id} value={a.id}>{a.name} · {a.wrapper ? wrapperNames[a.wrapper] : 'Type needed'}</option>)}
+        </select>
+      </label>}
+      {retirementAccount && <label className="grid min-w-0 gap-1">Funding channel
+        <select className={field} value={p.channel ?? 'bank'} onChange={e => edit({ channel: e.target.value as Priority['channel'],
+          jobId: undefined, room: undefined, employeeCeiling: undefined, matchOnly: false, eligible: false, funded: undefined })}>
+          <option value="bank">Bank transfer</option><option value="payroll">Payroll</option>
         </select>
       </label>}
       {canAssignJob && <label className="grid min-w-0 gap-1">Payroll source
@@ -50,8 +57,9 @@ function Destination({ facts, p, edit }: { facts: NextDollarFacts; p: Priority; 
       {goal ? <Amount label={job ? 'Other funding already in budget ($/mo)' : 'Already funded ($/mo)'} value={p.funded} change={funded => edit({ funded })}/> :
         <Amount label="Requested amount ($/mo)" value={p.amount} change={amount => edit({ amount })}/>}
       {p.kind === 'debt' && <Amount label="Outstanding debt ($)" value={p.balance} change={balance => edit({ balance })}/>}
-      {wrapper === '529' && <Amount label="Annual room after commitments ($)" value={p.room} change={room => edit({ room })}/>}
+      {(wrapper === '529' || (retirementAccount && !viaPayroll)) && <Amount label="Annual room after commitments ($)" value={p.room} change={room => edit({ room })}/>}
     </div>
+    {retirementAccount && !viaPayroll && <p>Bank transfers use take-home cash. No deduction or employer match is assumed.</p>}
     {goal && <p className="text-zinc-300">{job
       ? 'The chosen paycheck and its existing match count automatically. Enter only additional confirmed funding.'
       : 'Enter the total already covered by pay or bills, including any match. Use 0 if none. Planned amounts alone do not count.'}</p>}
@@ -74,7 +82,7 @@ export function NextDollarRecommendations({ facts }: { facts: NextDollarFacts })
   const set = (patch: Partial<Preview>) => setInput(previous => ({ ...previous, ...patch }));
   const result = nextDollar(facts, input);
   const payroll = priorities.some(p => !!p.jobId);
-  const add = (priority: Priority) => set({ priorities: [...priorities, priority] });
+  const add = (priority: Priority) => set({ priorities: [...priorities, { ...priority, proposalId: crypto.randomUUID() }] });
   function move(index: number, offset: number) {
     const rows = [...priorities];
     rows.splice(index + offset, 0, ...rows.splice(index, 1));
@@ -126,7 +134,7 @@ export function NextDollarRecommendations({ facts }: { facts: NextDollarFacts })
           const proposal = row && 'proposal' in row ? row.proposal : null;
           const mix = proposal?.allocation?.changes;
           const title = facts.goals.find(g => g.id === p.goalId)?.name ?? kinds[p.kind];
-          return <article key={i} className="min-w-0 space-y-3 rounded-sm border border-white/20 bg-black/15 p-3 sm:p-4">
+          return <article key={p.proposalId} className="min-w-0 space-y-3 rounded-sm border border-white/20 bg-black/15 p-3 sm:p-4">
             <header className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-display text-lg">{i + 1}. {title}</h3>
               <div className="flex flex-wrap gap-1">

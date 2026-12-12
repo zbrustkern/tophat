@@ -1,8 +1,10 @@
 import type { NextDollarFacts } from '../nextDollarContext';
-import { projectContribution } from './contribution';
+import { projectContribution, type Account } from './contribution';
 import { fitPayroll } from './payrollDelta';
 
 export type Priority = {
+  proposalId?: string;
+  channel?: 'bank' | 'payroll';
   kind: 'goal' | 'debt' | 'liquidity' | 'account' | 'payroll';
   goalId?: string;
   accountId?: string;
@@ -21,7 +23,7 @@ export type Preview = {
   marginalRate?: number;
   payrollCeiling?: number; // One shared annual employee ceiling, before selected payroll
 };
-type Proposal = {
+export type Proposal = {
   gross: number; cost: number; tax: number; match: number;
   gap: number; unmet: number; annualRoom?: number;
   allocation?: ReturnType<typeof projectContribution>;
@@ -46,6 +48,7 @@ export function nextDollar(facts: NextDollarFacts, preview: Preview) {
   let remaining = ready ? monthly : 0;
   let priorPreTax = 0, priorPayroll = 0;
   const goals = new Set<string>(), accounts = new Set<string>(), jobs = new Set<string>();
+  const simulated = new Map<string, Account>();
   const scheduled = facts.jobs.reduce((sum, job) => sum + job.annualScheduled, 0);
 
   function evaluate(p: Priority): Outcome {
@@ -66,12 +69,14 @@ export function nextDollar(facts: NextDollarFacts, preview: Preview) {
       if (!account.account.wrapper || account.account.wrapper === 'crypto') return { issue: 'Choose a supported tax type in Portfolio.' };
     }
     const wrapper = account?.account.wrapper;
-    const payroll = wrapper === 'preTax' || wrapper === 'postTax';
+    const retirementAccount = wrapper === 'preTax' || wrapper === 'postTax';
+    const payroll = p.channel === 'payroll' || p.kind === 'payroll';
+    if (p.channel === 'bank' && (p.jobId || payroll)) return { issue: 'Choose one funding channel.' };
     if ((p.kind === 'payroll' || payroll || p.jobId) && !job) return { issue: 'Choose a selected payroll source.' };
     if (job) {
       if (!facts.complete) return { issue: 'Review incomplete Income plans before estimating payroll room.' };
       if (jobs.has(job.id)) return { issue: 'This paycheck is already assigned to another priority.' };
-      if ((account && (!payroll || (wrapper === 'preTax') !== job.preTax)) ||
+      if ((account && (!retirementAccount || (wrapper === 'preTax') !== job.preTax)) ||
           (goal && (!goal.retirement || goal.preTax !== job.preTax))) return { issue: 'Match the payroll tax type to the retirement destination.' };
     }
     if (!p.eligible) return { issue: 'Confirm eligibility and existing funding for this destination.' };
@@ -117,7 +122,7 @@ export function nextDollar(facts: NextDollarFacts, preview: Preview) {
         }
         grossLimit = low;
       }
-    } else if (wrapper === '529') {
+    } else if (wrapper === '529' || retirementAccount) {
       annualRoom = cents(p.room, 'confirmed annual room after existing deposits');
       grossLimit = Math.min(gap, floor(annualRoom / 12));
     }
@@ -140,7 +145,13 @@ export function nextDollar(facts: NextDollarFacts, preview: Preview) {
     if (![gross, cost, tax, match, gap].every(n => Number.isSafeInteger(n) && n >= 0) || !gross || cost > remaining)
       return { issue: 'Review amounts and tax assumptions.' };
     const allocation = account ? projectContribution({ account: account.account, deposit: gross / 100,
-      household: account.useHousehold ? account.household : undefined }) : undefined;
+      household: account.useHousehold && account.household ? {
+        ...account.household, others: account.household.others.map(a => simulated.get(a.id) ?? a)
+      } : undefined }) : undefined;
+    if (allocation && account) simulated.set(account.account.id, {
+      ...account.account, amounts: allocation.after,
+      speculative: account.account.speculative + allocation.changes.crypto
+    });
     remaining -= cost;
     if (job) {
       jobs.add(job.id);
