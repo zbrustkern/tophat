@@ -24,3 +24,33 @@ sprints:
     status: done
     created: "2026-12-12T15:33:16+00:00"
     updated: "2026-12-12T15:40:00+00:00"
+  - id: SPRINT-0006
+    title: Separate investment growth from allocation
+    status: done
+    created: "2026-12-12T16:12:00+00:00"
+    updated: "2026-12-12T16:27:06+00:00"
+  - id: SPRINT-0007
+    title: Reconcile sources before setting policy
+    status: done
+    created: "2026-12-12T16:13:00+00:00"
+    updated: "2026-12-12T16:27:06+00:00"
+  - id: SPRINT-0008
+    title: Compare a contribution against investment policy
+    status: planned
+    created: "2026-12-12T16:22:00+00:00"
+    updated: "2026-12-12T16:22:00+00:00"
+  - id: SPRINT-0009
+    title: Explain the next available dollar
+    status: planned
+    created: "2026-12-12T16:22:00+00:00"
+    updated: "2026-12-12T16:22:00+00:00"
+  - id: SPRINT-0010
+    title: Adopt one change from the unified dashboard
+    status: planned
+    created: "2026-12-12T16:22:00+00:00"
+    updated: "2026-12-12T16:22:00+00:00"
+  - id: SPRINT-0011
+    title: Validate long-term strategy outcomes
+    status: planned
+    created: "2026-12-12T16:22:00+00:00"
+    updated: "2026-12-12T16:22:00+00:00"

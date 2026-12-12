@@ -27,6 +27,10 @@ import { applyPortfolioQuotes, equitySymbols, loadPortfolioQuotes, reconstructPo
 import { db } from '@/lib/firebase/firestore';
 import { HistoryTracker } from "./HistoryTracker";
 import { LiveOptionsScanner } from "./LiveOptionsScanner";
+import { todayDate } from '@/lib/calculations/college';
+import { PortfolioReview } from './PortfolioReview';
+import { defaultSpeculativeCap } from '@/lib/calculations/portfolio';
+
 const defaultPlan: RebalancePlan = {
   id: 'new',
   planName: 'Tactical Allocation Plan',
@@ -36,11 +40,10 @@ const defaultPlan: RebalancePlan = {
     currentCash: 50000,
     currentEquity: 100000,
     targetAnnualReturn: 0.08,
-    initialPrincipal: 100000,
+    initialPrincipal: 150000,
     monthlyContribution: 2000,
     mockVix: 15,
-    monthsElapsed: 12,
-    startDate: new Date().toISOString().split('T')[0],
+    monthsElapsed: 0,
     assets: []
   }
 };
@@ -60,12 +63,13 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
       const existing = plans.find(p => p.id === planId);
       if (existing && existing.planType === 'rebalance') return existing as RebalancePlan;
     }
-    return defaultPlan;
+    return { ...defaultPlan, details: { ...defaultPlan.details, startDate: todayDate() } };
   }, planId);
 
   const { calculateRebalanceData } = usePortfolioLogic();
-  const [isDirty, setIsDirty] = useState(false);
-  const [results, setResults] = useState(() => calculateRebalanceData(plan));
+  const results = calculateRebalanceData(plan);
+  const d = plan.details;
+  const blocked = results.errors.length > 0;
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [quoteStatus, setQuoteStatus] = useState<string | null>(null);
 
@@ -88,7 +92,6 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
         const details = applyPortfolioQuotes(previous.details, plan.details, prices);
         return details === previous.details ? previous : { ...previous, details };
       });
-      setIsDirty(true);
       setQuoteStatus(unavailable.length
         ? `Previous values retained for ${unavailable.join(', ')}. Market timestamps are unavailable.`
         : 'Latest available quotes retrieved. Market timestamps are unavailable.');
@@ -100,13 +103,18 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
   };
 
   const handleChange = (evt: React.ChangeEvent<HTMLInputElement>) => {
-    setIsDirty(true);
     const { name, value } = evt.target;
+    if (name === 'cashTarget' && value === '') {
+      const details = { ...d };
+      delete details.cashTarget;
+      setPlan({ ...plan, details });
+      return;
+    }
     let newValue: string | number = value;
 
-    if (["targetAnnualReturn"].includes(name)) {
-      newValue = parseFloat(value) / 100;
-    } else if (name === "startDate") {
+    if (["targetAnnualReturn", "cashTarget", "speculativeCap"].includes(name)) {
+      newValue = Number(value) / 100;
+    } else if (name === "startDate" || name === "institution") {
       newValue = value; // string
     } else if (name !== "planName") {
       newValue = Number(value);
@@ -122,7 +130,6 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
   };
 
   const handleSelectChange = (name: string, value: string) => {
-    setIsDirty(true);
     setPlan(prev => ({
       ...prev,
       details: {
@@ -133,19 +140,23 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
   };
 
   const handleAssetChange = (id: string, field: keyof Asset, value: string | number) => {
-    setIsDirty(true);
     setPlan(prev => {
       const newAssets = [...(prev.details.assets || [])];
       const idx = newAssets.findIndex(a => a.id === id);
       if (idx !== -1) {
-        newAssets[idx] = { ...newAssets[idx], [field]: value };
+        const updated = { ...newAssets[idx], [field]: value };
+        if (field === 'targetAllocation' && value === '') delete updated.targetAllocation;
+        if (field === 'type' && value === 'cash') {
+          delete updated.riskTier;
+          delete updated.targetAllocation;
+        }
+        newAssets[idx] = updated;
       }
       return { ...prev, details: { ...prev.details, assets: newAssets } };
     });
   };
 
   const addAsset = () => {
-    setIsDirty(true);
     setPlan(prev => {
       const newAsset: Asset = { id: Math.random().toString(36).substr(2, 9), symbol: '', type: 'equity', price: 0, shares: 0 };
       return { ...prev, details: { ...prev.details, assets: [...(prev.details.assets || []), newAsset] } };
@@ -153,18 +164,13 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
   };
 
   const removeAsset = (id: string) => {
-    setIsDirty(true);
     setPlan(prev => {
       return { ...prev, details: { ...prev.details, assets: (prev.details.assets || []).filter(a => a.id !== id) } };
     });
   };
 
-  const updateCalculations = () => {
-    setIsDirty(false);
-    setResults(calculateRebalanceData(plan));
-  };
-
   const handleSave = async () => {
+    if (blocked) return;
     if (!user) {
       toast({ title: "Authentication Required", description: "Please sign in to save your plan.", variant: "destructive" });
       return;
@@ -208,7 +214,7 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
 
     const symbols = equitySymbols(plan.details);
     if (symbols.length === 0) {
-      toast({ title: "No Equities", description: "You need at least one equity asset with a ticker to backfill prices.", variant: "destructive" });
+      toast({ title: "No tickers", description: "You need at least one investment with a ticker to backfill prices.", variant: "destructive" });
       return;
     }
 
@@ -258,12 +264,9 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
     }
   };
 
-  const linkedGoal = plans.find(p => {
-    if (p.planType === 'savings' || p.planType === 'college' || p.planType === 'house') {
-      return p.details.linkedPortfolioIds?.includes(plan.id) || (p.details as { linkedPortfolioId?: string }).linkedPortfolioId === plan.id;
-    }
-    return false;
-  });
+  const linkedGoals = plans.filter(p => p.membership !== 'variant' &&
+    (p.planType === 'savings' || p.planType === 'college' || p.planType === 'house') &&
+    (p.details.linkedPortfolioIds?.includes(plan.id) || (p.details as { linkedPortfolioId?: string }).linkedPortfolioId === plan.id));
 
   return (
     <main className="flex flex-col gap-6">
@@ -272,58 +275,41 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
         <Card className="bg-card/60 backdrop-blur-md border border-deco-gold/20 shadow-2xl rounded-sm">
           <CardHeader className="space-y-1 pb-4 border-b border-white/10">
             <CardTitle className="text-2xl font-display font-semibold uppercase tracking-widest text-deco-gold">
-              Tactical Allocation Dashboard
+              Tactical Allocation
             </CardTitle>
             <CardDescription className="text-muted-foreground font-light text-xs">
-              Manage transitions from cash to equity using dynamic value-averaged risk parity.
+              Compare your growth path and holdings. Changes stay in this draft until you save.
             </CardDescription>
           </CardHeader>
           <CardContent className="pt-6 space-y-6">
             <PlanNameField value={plan.planName} onChange={handleChange} />
-            
-            {linkedGoal && (
-              <div className="mb-6 p-4 bg-slate-900/90 border border-deco-gold/40 rounded-sm text-deco-gold shadow-sm">
-                <h4 className="font-display uppercase tracking-widest text-xs font-semibold flex items-center gap-2">
-                  <span className="text-sm">🔗</span> Linked to Goal: {linkedGoal.planName}
-                </h4>
-                <p className="mt-1 text-xs text-muted-foreground font-sans">
-                  This portfolio is linked to your <strong className="text-white">{linkedGoal.planName}</strong> goal planner. 
-                  Only input your current cash and asset holdings here. Target amounts and required contributions are managed automatically by your goal planner.
-                </p>
-              </div>
-            )}
 
-            <div className="grid md:grid-cols-3 gap-4">
-              <div className="col-span-1 md:col-span-3">
-                <h3 className="text-xs font-display uppercase tracking-widest text-muted-foreground mb-2 border-b border-white/10 pb-2">Global Parameters</h3>
-              </div>
-
-              <FormField
-                label="Monthly Contribution ($)"
-                name="monthlyContribution"
-                value={plan.details.monthlyContribution}
-                onChange={handleChange}
-                placeholder="2000"
-              />
-              <FormField
-                label="Today's VIX Index (^VIX) or VIXY ETF"
-                name="mockVix"
-                value={plan.details.mockVix}
-                onChange={handleChange}
-                placeholder="15"
-              />
-              <div className="flex flex-col gap-2">
-                <label className="text-xs font-display uppercase tracking-widest text-muted-foreground">
-                  Start Date <span className="text-[10px] font-normal text-muted-foreground">(Months elapsed computed automatically)</span>
-                </label>
-                <input 
-                  type="date"
-                  name="startDate"
-                  value={plan.details.startDate || ""}
-                  onChange={handleChange}
-                  className="p-2 border border-white/20 rounded-sm bg-slate-950 text-white font-sans text-xs focus:border-deco-gold"
-                />
-              </div>
+            {linkedGoals.length > 0 && <p className="text-sm text-zinc-300">Linked goals · {linkedGoals.map(g => g.planName).join(', ')}. Review shared funding on the dashboard.</p>}
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <FormField label="Opening balance ($)" name="initialPrincipal" value={d.initialPrincipal ?? ''} onChange={handleChange}/>
+              <FormField label="Monthly deposit ($)" name="monthlyContribution" value={d.monthlyContribution ?? ''} onChange={handleChange}/>
+              <FormField label="Annual growth assumption (%)" name="targetAnnualReturn" value={d.targetAnnualReturn == null ? '' : Number((100 * d.targetAnnualReturn).toFixed(6))} onChange={handleChange}/>
+              <label className="grid gap-2 text-sm">Opening date
+                <input type="date" name="startDate" value={d.startDate || ''} onChange={handleChange} className="min-w-0 rounded-sm border border-white/20 bg-slate-950 p-2 text-white"/>
+              </label>
+              {!d.startDate && <FormField label="Elapsed months" name="monthsElapsed" value={d.monthsElapsed ?? ''} onChange={handleChange}/>}
+              <p className="self-center text-sm text-zinc-300">The opening month is month zero. Clear the date to enter elapsed months directly.</p>
+            </div>
+            <PortfolioReview result={results}/>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <h3 className="col-span-full font-display text-lg">Allocation assumptions</h3>
+              <FormField label="Cash target (%)" name="cashTarget" value={d.cashTarget == null ? '' : Number((100 * d.cashTarget).toFixed(6))} placeholder="Current cash share" onChange={handleChange}/>
+              <FormField label="Cash floor ($)" name="cashFloor" value={d.cashFloor ?? 0} onChange={handleChange}/>
+              <FormField label="Speculative limit (%)" name="speculativeCap" value={Number((100 * (d.speculativeCap ?? defaultSpeculativeCap)).toFixed(6))} onChange={handleChange}/>
+              <p className="col-span-full text-sm text-zinc-300">The limit applies to all crypto and speculative holdings together as a share of investments. The sample limit is editable. Cash reserves stay at a 100% cash target.</p>
+              {d.portfolioPurpose !== 'Cash Reserve' && <>
+                <label className="flex items-center gap-3 text-sm"><input type="checkbox" checked={!!d.useVixOverlay}
+                  onChange={e => setPlan({ ...plan, details: { ...d, useVixOverlay: e.target.checked } })}/>Compare a VIX scenario</label>
+                {d.useVixOverlay && <>
+                  <FormField label="VIX index level (^VIX)" name="mockVix" value={d.mockVix ?? ''} onChange={handleChange}/>
+                  <p className="text-sm text-zinc-300">Use the index level only. The VIXY share price uses a different scale. The cash target can move up to five percentage points within the cash floor. Deposits stay fixed.</p>
+                </>}
+              </>}
             </div>
 
             <div className="grid md:grid-cols-3 gap-4 border-t border-white/10 pt-4">
@@ -333,7 +319,7 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
 
               <FormField
                 label="Institution (e.g. Schwab, Fidelity)"
-                name="institution"
+                name="institution" type="text"
                 value={plan.details.institution || ''}
                 onChange={handleChange}
                 placeholder="Institution Name"
@@ -341,11 +327,13 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
 
               <div className="flex flex-col gap-1.5">
                 <label className="text-xs font-display uppercase tracking-widest text-muted-foreground">Tax Type</label>
-                <Select value={plan.details.taxType || 'taxable'} onValueChange={(val) => handleSelectChange('taxType', val)}>
+                <Select value={plan.details.taxType || 'unknown'} onValueChange={(val) => handleSelectChange('taxType', val)}>
                   <SelectTrigger className="bg-slate-950 border-white/20 text-white text-xs">
                     <SelectValue placeholder="Select Tax Type" />
                   </SelectTrigger>
                   <SelectContent className="bg-slate-900 border-white/20 text-white">
+                    <SelectItem value="unknown" disabled>Choose account type</SelectItem>
+                    <SelectItem value="529">529 education</SelectItem>
                     <SelectItem value="taxable">Taxable Brokerage</SelectItem>
                     <SelectItem value="preTax">Pre-Tax (Traditional 401k/IRA)</SelectItem>
                     <SelectItem value="postTax">Post-Tax (Roth 401k/IRA)</SelectItem>
@@ -382,42 +370,38 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
                 </div>
               </div>
               {quoteStatus && <p role="status" className="text-xs text-deco-gold">{quoteStatus}</p>}
-              <p className="text-xs text-muted-foreground">Break out your current equity and cash. If you input assets here, they override the manual flat inputs below.</p>
-              <div className="bg-slate-900/80 border border-white/10 rounded-sm p-3 mt-2">
-                <p className="text-xs text-muted-foreground">
-                  <span className="font-semibold text-deco-gold">Note on Options:</span> Any options positions you open based on recommendations (like Cash-Secured Puts) will typically resolve before your next monthly rebalance. Next month, simply update your new Cash and Equity balances (based on whether the option expired or assigned) and let the model guide your next move.
-                </p>
-              </div>
-              
+              <p className="text-sm text-zinc-300">Holdings replace flat balances. Enter targets as a share of investments excluding cash. Auto divides the remainder equally within the speculative limit. Use a USD pair for crypto quotes.</p>
               {plan.details.assets && plan.details.assets.length > 0 && (
                 <div className="space-y-3">
-                  {plan.details.assets.map((asset) => (
-                    <div key={asset.id} className="grid grid-cols-7 gap-3 items-end bg-slate-900/90 p-3 rounded-sm border border-white/10 text-white">
-                      <div className="flex flex-col gap-1">
+                  {plan.details.assets.map((asset, index) => (
+                    <div key={asset.id} className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-7 gap-3 items-end bg-slate-900/90 p-3 rounded-sm border border-white/10 text-white">
+                      <div className="flex min-w-0 flex-col gap-1">
                         <label className="text-[10px] font-display uppercase tracking-widest text-muted-foreground">Ticker</label>
-                        <input type="text" value={asset.symbol} onChange={(e) => handleAssetChange(asset.id, 'symbol', e.target.value)} className="border border-white/20 p-2 rounded-sm text-xs bg-slate-950 text-white uppercase focus:border-deco-gold" placeholder="SPY" />
+                        <input aria-label={'Ticker for holding ' + (index + 1)} type="text" value={asset.symbol} onChange={(e) => handleAssetChange(asset.id, 'symbol', e.target.value)} className="border border-white/20 p-2 rounded-sm text-xs bg-slate-950 text-white uppercase focus:border-deco-gold" placeholder="SPY" />
                       </div>
-                      <div className="flex flex-col gap-1">
+                      <div className="flex min-w-0 flex-col gap-1">
                         <label className="text-[10px] font-display uppercase tracking-widest text-muted-foreground">Type</label>
-                        <select value={asset.type} onChange={(e) => handleAssetChange(asset.id, 'type', e.target.value)} className="border border-white/20 p-2 rounded-sm text-xs bg-slate-950 text-white focus:border-deco-gold">
+                        <select aria-label={'Asset class for holding ' + (index + 1)} value={asset.type} onChange={(e) => handleAssetChange(asset.id, 'type', e.target.value)} className="border border-white/20 p-2 rounded-sm text-xs bg-slate-950 text-white focus:border-deco-gold">
                           <option value="equity">Equity</option>
+                          <option value="bond">Bond</option>
+                          <option value="crypto">Crypto</option>
                           <option value="cash">Cash</option>
                         </select>
                       </div>
-                      <div className="flex flex-col gap-1">
+                      <div className="flex min-w-0 flex-col gap-1">
                         <label className="text-[10px] font-display uppercase tracking-widest text-muted-foreground">Price ($)</label>
-                        <input type="number" value={asset.price} onChange={(e) => handleAssetChange(asset.id, 'price', Number(e.target.value))} className="border border-white/20 p-2 rounded-sm text-xs bg-slate-950 text-white focus:border-deco-gold" />
+                        <input aria-label={'Price for holding ' + (index + 1)} type="number" value={asset.price} onChange={(e) => handleAssetChange(asset.id, 'price', Number(e.target.value))} className="border border-white/20 p-2 rounded-sm text-xs bg-slate-950 text-white focus:border-deco-gold" />
                       </div>
-                      <div className="flex flex-col gap-1">
+                      <div className="flex min-w-0 flex-col gap-1">
                         <label className="text-[10px] font-display uppercase tracking-widest text-muted-foreground">Quantity</label>
-                        <input type="number" value={asset.shares} onChange={(e) => handleAssetChange(asset.id, 'shares', Number(e.target.value))} className="border border-white/20 p-2 rounded-sm text-xs bg-slate-950 text-white focus:border-deco-gold" />
+                        <input aria-label={'Quantity for holding ' + (index + 1)} type="number" value={asset.shares} onChange={(e) => handleAssetChange(asset.id, 'shares', Number(e.target.value))} className="border border-white/20 p-2 rounded-sm text-xs bg-slate-950 text-white focus:border-deco-gold" />
                       </div>
-                      <div className="flex flex-col gap-1">
-                        {asset.type === 'equity' && (
+                      <div className="flex min-w-0 flex-col gap-1">
+                        {asset.type !== 'cash' && (
                           <>
                             <label className="text-[10px] font-display uppercase tracking-widest text-muted-foreground">Risk Tier</label>
-                            <select 
-                              value={asset.riskTier || 'core'} 
+                            <select aria-label={'Risk tier for holding ' + (index + 1)}
+                              disabled={asset.type === 'crypto'} value={asset.type === 'crypto' ? 'speculative' : asset.riskTier || 'core'}
                               onChange={(e) => handleAssetChange(asset.id, 'riskTier', e.target.value)} 
                               className="border border-white/20 p-2 rounded-sm text-xs bg-slate-950 text-white focus:border-deco-gold"
                             >
@@ -428,14 +412,14 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
                           </>
                         )}
                       </div>
-                      <div className="flex flex-col gap-1">
-                        {asset.type === 'equity' && (
+                      <div className="flex min-w-0 flex-col gap-1">
+                        {asset.type !== 'cash' && (
                           <>
                             <label className="text-[10px] font-display uppercase tracking-widest text-muted-foreground">Target % (Opt)</label>
-                            <input 
+                            <input aria-label={'Target weight for holding ' + (index + 1)}
                               type="number" 
-                              value={asset.targetAllocation !== undefined && !isNaN(asset.targetAllocation) ? Math.round(asset.targetAllocation * 100) : ''} 
-                              onChange={(e) => handleAssetChange(asset.id, 'targetAllocation', e.target.value ? Number(e.target.value) / 100 : NaN)} 
+                              value={asset.targetAllocation !== undefined && !isNaN(asset.targetAllocation) ? Number((asset.targetAllocation * 100).toFixed(6)) : ''}
+                              onChange={(e) => handleAssetChange(asset.id, 'targetAllocation', e.target.value ? Number(e.target.value) / 100 : '')}
                               className="border border-white/20 p-2 rounded-sm text-xs bg-slate-950 text-white focus:border-deco-gold" 
                               placeholder="Auto"
                             />
@@ -443,38 +427,27 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
                         )}
                       </div>
                       <div className="flex items-center pb-1">
-                        <Button variant="ghost" size="icon" onClick={() => removeAsset(asset.id)} className="text-rose-400 hover:text-rose-300 hover:bg-rose-500/10">
+                        <Button aria-label="Remove holding" variant="ghost" size="icon" onClick={() => removeAsset(asset.id)} className="text-rose-400 hover:text-rose-300 hover:bg-rose-500/10">
                           <Trash2 className="w-4 h-4" />
                         </Button>
                       </div>
                     </div>
                   ))}
                   
-                  {(() => {
-                    const totalEquityAlloc = plan.details.assets.filter(a => a.type === 'equity').reduce((sum, a) => sum + (a.targetAllocation || 0), 0);
-                    if (totalEquityAlloc > 0 && Math.abs(totalEquityAlloc - 1.0) > 0.01) {
-                      return (
-                        <div className="text-xs text-red-500 font-semibold mt-1">
-                          Warning: Equity Target Allocations sum to {Math.round(totalEquityAlloc * 100)}% (should be 100%).
-                        </div>
-                      );
-                    }
-                    return null;
-                  })()}
                 </div>
               )}
 
               {(!plan.details.assets || plan.details.assets.length === 0) && (
-                <div className="grid md:grid-cols-2 gap-4 mt-4 bg-gray-100 p-4 rounded-lg border-dashed border-2">
+                <div className="grid md:grid-cols-2 gap-4 mt-4 bg-slate-950 p-4 rounded-lg border-dashed border-2">
                   <FormField
-                    label="Current Cash ($) - Flat Input"
+                    label="Current cash ($)"
                     name="currentCash"
                     value={plan.details.currentCash}
                     onChange={handleChange}
                     placeholder="50000"
                   />
                   <FormField
-                    label="Current Equity ($) - Flat Input"
+                    label="Current investments ($)"
                     name="currentEquity"
                     value={plan.details.currentEquity}
                     onChange={handleChange}
@@ -487,20 +460,15 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
           </CardContent>
           <CardFooter className="bg-slate-950/80 border-t border-white/10 py-4">
             <div className="flex w-full flex-wrap gap-2 items-center justify-between">
-              <Button 
-                onClick={updateCalculations} 
-                className={isDirty 
-                  ? "bg-deco-gold hover:bg-deco-brass text-slate-950 font-display uppercase tracking-widest text-xs font-semibold" 
-                  : "bg-slate-800 text-slate-300 font-display uppercase tracking-widest text-xs"
-                }
-              >
-                {isDirty ? "Recalculate Model" : "Model Updated"}
-              </Button>
+              <div className="space-y-1 text-sm text-zinc-300">
+                {blocked ? results.errors.map(message => <p key={message} className="text-amber-300">{message}</p>) :
+                  <p>Current value · {results.amounts.total.toLocaleString('en-US', { style: 'currency', currency: 'USD' })}</p>}
+              </div>
               <div className="flex flex-wrap gap-2">
                 <div className="flex flex-col items-end">
                   <Button 
                     onClick={handleSnapshot} 
-                    disabled={scope.kind !== 'account' || isSnapshotting || isDraftDirty || isDirty || plan.id === 'new'}
+                    disabled={scope.kind !== 'account' || isSnapshotting || isDraftDirty || blocked || plan.id === 'new'}
                     variant="outline"
                     className="border-white/20 text-white hover:bg-white/10 font-display uppercase tracking-wider text-xs flex items-center gap-2"
                   >
@@ -511,7 +479,7 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
                 <div className="flex flex-col items-end">
                   <Button 
                     onClick={handleBackfill} 
-                    disabled={scope.kind !== 'account' || isBackfilling || isDraftDirty || isDirty || plan.id === 'new' || !plan.details.startDate}
+                    disabled={scope.kind !== 'account' || isBackfilling || isDraftDirty || blocked || plan.id === 'new' || !plan.details.startDate}
                     variant="outline"
                     className="border-deco-gold/40 text-deco-gold hover:bg-deco-gold/10 font-display uppercase tracking-wider text-xs flex items-center gap-2"
                   >
@@ -522,10 +490,10 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
                 <div className="flex flex-col items-end">
                   <Button 
                     onClick={handleSave} 
-                    disabled={saving || isDemoMode}
+                    disabled={saving || isDemoMode || blocked}
                     className="bg-deco-gold hover:bg-deco-brass text-slate-950 font-display uppercase tracking-widest text-xs font-semibold"
                   >
-                    {saving ? "Saving..." : (plan.id === 'new' ? 'Save Plan' : 'Update Settings')}
+                    {saving ? "Saving..." : (plan.id === 'new' ? 'Save Plan' : 'Update portfolio')}
                   </Button>
                 </div>
               </div>
@@ -537,75 +505,28 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
 
       <div className="m-1">
         <Card className="bg-card/60 backdrop-blur-md border border-deco-gold/20 shadow-2xl rounded-sm overflow-hidden relative">
-          <div className={`absolute top-0 left-0 w-2 h-full ${results.investmentGap > 0 ? 'bg-rose-500' : 'bg-emerald-500'}`}></div>
-          <CardHeader className="pl-6 border-b border-white/10">
-            <CardTitle className="text-xl font-display font-semibold uppercase tracking-widest text-deco-gold">
-              Risk Parity Triggers & Recommendations
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="pl-6 space-y-6">
-            
-            <div className="grid md:grid-cols-2 gap-8">
-              <div className="space-y-4">
-                <div>
-                  <p className="text-sm text-gray-500 font-medium">Total Portfolio Value</p>
-                  <p className="text-3xl font-bold text-white font-mono">${(results.computedCash + results.computedEquity).toLocaleString(undefined, { maximumFractionDigits: 2 })}</p>
-                  <p className="text-xs text-muted-foreground mt-1">Cash: ${results.computedCash.toLocaleString()} | Equity: ${results.computedEquity.toLocaleString()}</p>
-                </div>
-                <div>
-                  <p className="text-xs font-display uppercase tracking-widest text-muted-foreground">Target Equity Alloc. (VIX-Adjusted)</p>
-                  <p className="text-3xl font-bold text-white font-mono">${(results.targetValue * (1 - results.targetCashPercentage)).toLocaleString(undefined, { maximumFractionDigits: 2 })} <span className="text-sm text-deco-gold">({(100 - results.targetCashPercentage * 100).toFixed(0)}%)</span></p>
-                  <p className="text-xs text-muted-foreground mt-1">Current Equity: ${results.computedEquity.toLocaleString()}</p>
-                </div>
-                <div>
-                  <p className="text-xs font-display uppercase tracking-widest text-muted-foreground">Equity Investment Gap</p>
-                  <p className={`text-2xl font-bold font-mono ${results.investmentGap > 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
-                    ${Math.abs(results.investmentGap).toLocaleString(undefined, { maximumFractionDigits: 2 })} {results.investmentGap > 0 ? '(Underweight)' : '(Overweight)'}
-                  </p>
-                </div>
-              </div>
-
-              <div className={`p-6 rounded-sm border ${results.investmentGap > 0 ? 'bg-rose-950/40 border-rose-500/30' : 'bg-emerald-950/40 border-emerald-500/30'}`}>
-                <h3 className="text-xs font-display uppercase tracking-widest text-muted-foreground mb-1">Action Required</h3>
-                <p className={`text-2xl font-display font-semibold uppercase tracking-wider mb-2 ${results.investmentGap > 0 ? 'text-rose-300' : 'text-emerald-300'}`}>
-                  {results.recommendation.action}
-                </p>
-                <div className="bg-slate-900/90 border border-white/10 px-4 py-2 rounded-sm mb-4">
-                  <p className="font-mono text-xs font-semibold text-deco-gold">Strategy: {results.recommendation.strategy}</p>
-                </div>
-                <p className="text-white/90 text-xs font-sans">{results.recommendation.description}</p>
-                
-                {plan.details.mockVix > 25 && (
-                  <div className="mt-4 p-3 bg-amber-500/20 border border-amber-500/40 text-amber-300 rounded-sm text-xs font-medium flex items-center gap-2">
-                    <span className="text-sm">⚠️</span> High Volatility Detected (VIX &gt; 25). Contribution scaled to ${results.adjustedContribution.toLocaleString()}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {!isDemoMode && <LiveOptionsScanner
-              availableCash={results.computedCash} 
-              priorityAsset={results.priorityAsset}
-              priorityGap={results.priorityGap}
-            />}
-
+          <CardContent className="space-y-6 pt-6">
+            {scope.kind === 'account' && <details>
+              <summary className="cursor-pointer text-deco-gold">Explore option quotes separately</summary>
+              <LiveOptionsScanner/>
+            </details>}
             <div className="border-t border-white/10 pt-6 mt-6">
               <h3 className="text-xs font-display uppercase tracking-widest text-deco-gold mb-2">Project Long-Term</h3>
               <p className="text-xs text-muted-foreground mb-4">
-                Ship this portfolio&apos;s current value and target return into a long-term projection plan.
+                Start an independent projection using this balance and growth assumption.
               </p>
               <div className="flex flex-col sm:flex-row gap-4">
                 <Button 
                   variant="outline" 
                   className="w-full sm:w-auto border-deco-gold/40 text-deco-gold hover:bg-deco-gold/10 text-xs font-display uppercase tracking-wider"
-                  onClick={() => navigate(`/savings?plan=new&balance=${results.computedCash + results.computedEquity}&returnRate=${plan.details.targetAnnualReturn}`)}
+                  disabled={blocked} onClick={() => navigate(`/savings?plan=new&balance=${results.amounts.total}&returnRate=${plan.details.targetAnnualReturn}`)}
                 >
                   Convert to Savings Plan
                 </Button>
                 <Button 
                   variant="outline" 
                   className="w-full sm:w-auto border-white/20 text-white hover:bg-white/10 text-xs font-display uppercase tracking-wider"
-                  onClick={() => navigate(`/income?plan=new&balance=${results.computedCash + results.computedEquity}&returnRate=${plan.details.targetAnnualReturn}`)}
+                  disabled={blocked} onClick={() => navigate(`/income?plan=new&balance=${results.amounts.total}&returnRate=${plan.details.targetAnnualReturn}`)}
                 >
                   Convert to Income Plan
                 </Button>

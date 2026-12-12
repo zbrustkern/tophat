@@ -74,7 +74,7 @@ export function projectIncome(plan: IncomePlan, settings: GlobalSettings | null 
   return rows;
 }
 
-export function projectSavings(plan: SavingsPlan, settings: GlobalSettings | null | undefined, plans: Plan[] | undefined, year: number) {
+export function savingsAssumptions(plan: SavingsPlan, settings: GlobalSettings | null | undefined) {
   const d = plan.details;
   const inherited = d.useGlobalSettings !== false ? settings : null;
   const incomeGoal = d.goalType === 'income_stream' || (!d.goalType && d.desiredIncome !== undefined);
@@ -86,8 +86,14 @@ export function projectSavings(plan: SavingsPlan, settings: GlobalSettings | nul
   const baseTax = inherited?.taxRate ?? d.taxRate ?? 0;
   const tax = d.taxType === 'postTax' ? 0 : Math.max(0, baseTax +
     (d.futureTaxRateScenario === 'higher' ? .1 : d.futureTaxRateScenario === 'lower' ? -.1 : 0));
-  const opening = getEffectiveBalance(d.linkedPortfolioIds, d.currentBalance, plans);
   const target = incomeGoal ? (d.desiredIncome ?? 0) / retirementIncome(1, draw, tax) : d.targetAmount ?? 0;
+  return { incomeGoal, age, years, annual, draw, tax, target };
+}
+
+export function projectSavings(plan: SavingsPlan, settings: GlobalSettings | null | undefined, plans: Plan[] | undefined, year: number) {
+  const d = plan.details;
+  const { incomeGoal, age, years, annual, draw, tax, target } = savingsAssumptions(plan, settings);
+  const opening = getEffectiveBalance(d.linkedPortfolioIds, d.currentBalance, plans);
   const invalid = (error: string) => ({ chartData: [] as SavingsChartData[], requiredSavings: 0, error, targetBalance: 0, taxRate: tax });
   if (!Number.isInteger(years) || years < 0 || years > 120 || (incomeGoal && (draw <= 0 || draw > 1 || tax >= 1))) {
     return invalid('Check the timeline, withdrawal rate and retirement tax assumptions.');

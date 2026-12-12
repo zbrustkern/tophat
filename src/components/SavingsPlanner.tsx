@@ -265,6 +265,7 @@ export default function SavingsPlanner({
               
               <div className="flex flex-col gap-2">
                 <Label className="text-xs font-display uppercase tracking-widest text-muted-foreground">Linked Portfolios</Label>
+                <p className="text-xs text-zinc-300">This standalone estimate uses the full linked balance and the goal’s return. The dashboard applies account shares, restrictions and account growth rates.</p>
                 <div className="flex flex-col gap-1.5 p-3 border border-white/20 rounded-sm bg-slate-950 max-h-40 overflow-y-auto">
                   {portfolios.length === 0 && (
                     <span className="text-xs text-muted-foreground italic">No portfolios available.</span>

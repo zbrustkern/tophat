@@ -133,37 +133,17 @@ const PlanPreview = ({ plan, onDelete }: PlanPreviewProps) => {
       };
     } else if (plan.planType === 'rebalance') {
       const rebalancePlan = plan as RebalancePlan;
-      const { targetValue, investmentGap, recommendation, computedCash, computedEquity } = calculateRebalanceData(rebalancePlan);
-      const isAhead = investmentGap >= 0;
-
+      const { amounts, valid, benchmark, difference } = calculateRebalanceData(rebalancePlan);
       return {
         chart: (
-          <div className="flex flex-col justify-center h-full bg-slate-50 rounded-lg border p-4 space-y-3">
-            <div className="flex justify-between items-end">
-              <div>
-                <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Gap to Target</p>
-                <p className={`text-xl font-bold ${isAhead ? 'text-green-600' : 'text-red-600'}`}>
-                  {isAhead ? '+' : ''}{formatCurrency(investmentGap)}
-                </p>
-              </div>
-              <div className="text-right">
-                <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Target</p>
-                <p className="text-sm font-semibold text-slate-700">{formatCurrency(targetValue)}</p>
-              </div>
-            </div>
-            <div className="w-full bg-slate-200 rounded-full h-2 mt-2">
-              <div 
-                className={`h-2 rounded-full ${isAhead ? 'bg-green-500' : 'bg-blue-500'}`} 
-                style={{ width: `${Math.min(100, Math.max(5, targetValue ? ((computedCash + computedEquity) / targetValue) * 100 : 0))}%` }}
-              ></div>
-            </div>
-            <div className="pt-1 flex items-center justify-between text-xs font-medium text-slate-600">
-              <span>Action Needed:</span>
-              <span className="bg-slate-200 px-2 py-1 rounded">{recommendation.action}</span>
-            </div>
+          <div className="flex h-full flex-col justify-center gap-3 rounded-sm border border-white/10 bg-slate-950 p-4 text-sm text-zinc-300">
+            <div>Growth benchmark <span className="float-right">{benchmark == null ? '—' : formatCurrency(benchmark)}</span></div>
+            <div>Above / below path <span className="float-right text-deco-gold">{difference == null ? '—' :
+              (difference > 0 ? '+' : '') + formatCurrency(difference)}</span></div>
+            <div>Cash <span className="float-right">{valid ? formatCurrency(amounts.cash) : '—'}</span></div>
           </div>
         ),
-        mainValue: formatCurrency(computedCash + computedEquity),
+        mainValue: valid ? formatCurrency(amounts.total) : 'Check balances',
         mainLabel: 'Portfolio Value',
         secondaryValue: `${((rebalancePlan.details.targetAnnualReturn || 0) * 100).toFixed(1)}%`,
         secondaryLabel: 'Target Return'

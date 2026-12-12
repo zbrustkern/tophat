@@ -1,4 +1,4 @@
-import type { RebalanceDetails } from '@/types/chart';
+import type { Asset, RebalanceDetails } from '@/types/chart';
 import { portfolioTotal } from '@/lib/portfolioValue';
 
 export const volatilitySymbol = '^VIX';
@@ -7,8 +7,14 @@ export function equitySymbol(symbol: string) {
   return symbol.trim().toUpperCase();
 }
 
+function quoteSymbol(asset: Asset) {
+  const symbol = equitySymbol(asset.symbol);
+  if (asset.type === 'crypto' && symbol && !symbol.includes('-')) return symbol + '-USD';
+  return symbol;
+}
+
 export function equitySymbols(details: RebalanceDetails) {
-  return Array.from(new Set((details.assets ?? []).filter(asset => asset.type === 'equity').map(asset => equitySymbol(asset.symbol)).filter(Boolean)));
+  return Array.from(new Set((details.assets ?? []).filter(asset => asset.type !== 'cash').map(quoteSymbol).filter(Boolean)));
 }
 
 export function isQuotePrice(value: unknown): value is number {
@@ -39,9 +45,9 @@ export function applyPortfolioQuotes(current: RebalanceDetails, beforeRequest: R
   let updated = false;
   const assets = current.assets?.map(asset => {
     const previous = requestedAssets.get(asset.id);
-    const symbol = equitySymbol(asset.symbol);
+    const symbol = quoteSymbol(asset);
     const price = prices.get(symbol);
-    if (asset.type !== 'equity' || previous?.type !== 'equity' || equitySymbol(previous.symbol) !== symbol ||
+    if (asset.type === 'cash' || previous?.type !== asset.type || quoteSymbol(previous) !== symbol ||
         previous.price !== asset.price || price === undefined || price === asset.price) return asset;
     updated = true;
     return { ...asset, price };
@@ -54,8 +60,8 @@ export function applyPortfolioQuotes(current: RebalanceDetails, beforeRequest: R
 export function reconstructPortfolio(details: RebalanceDetails, prices: Record<string, number>): RebalanceDetails | null {
   if (!details.assets?.length || !equitySymbols(details).length) return null;
   const assets = details.assets.map(asset => {
-    if (asset.type !== 'equity') return asset;
-    const price = prices[equitySymbol(asset.symbol)];
+    if (asset.type === 'cash') return asset;
+    const price = prices[quoteSymbol(asset)];
     return isQuotePrice(price) ? { ...asset, price } : null;
   });
   if (assets.some(asset => asset === null)) return null;

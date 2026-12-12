@@ -53,6 +53,16 @@ export default function BudgetPlanner({ planId, initialBudget }: { planId?: stri
   function update(id: string, change: Partial<BudgetLineItem>) {
     patch({ lineItems: items.map(item => item.id === id ? { ...item, ...change } : item) });
   }
+  function referencePayroll(id: string, transferId: string) {
+    const transfer = data.transfers.transfers.find(source => source.id === transferId);
+    patch({ lineItems: items.map(item => {
+      if (item.id !== id) return item;
+      const independent = { ...item };
+      delete independent.payrollTransferId;
+      return transfer ? { ...independent, payrollTransferId: transfer.id,
+        monthlyAmount: transfer.monthlyAmount ?? item.monthlyAmount, payorId: transfer.payorId } : independent;
+    }) });
+  }
   function remove(id: string) { patch({ lineItems: items.filter(item => item.id !== id) }); }
   function add() {
     patch({ lineItems: [...items, { id: globalThis.crypto.randomUUID?.() ?? Math.random().toString(36).slice(2), payorId: view === 'All' ? 'Joint' : view, bill: '', category: '', company: '', monthlyAmount: 0 }] });
@@ -102,6 +112,30 @@ export default function BudgetPlanner({ planId, initialBudget }: { planId?: stri
           </div>
           {item === estimate && <p className="text-xs text-muted-foreground">Itemized bills replace this estimate dollar for dollar.
             Remaining estimate {dollars.format(data.estimateRemainder)}. Remove the estimate to use itemized bills only.</p>}
+          {(item !== estimate || item.payrollTransferId) && <div className="space-y-2 text-sm">
+            <label className="block">Payroll reference
+              <select aria-label={`Bill ${index + 1} payroll reference`} aria-describedby={`payroll-help-${index}`}
+                className="mt-1 min-h-11 w-full min-w-0 rounded-sm border border-input bg-secondary px-2 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                value={item.payrollTransferId ?? ''} onChange={e => referencePayroll(item.id, e.target.value)}>
+                <option value="">Separate bill or transfer · subtract from take-home</option>
+                {item.payrollTransferId && !data.transfers.transfers.some(source => source.id === item.payrollTransferId) &&
+                  <option value={item.payrollTransferId}>Unavailable payroll reference</option>}
+                {data.transfers.transfers.map(source => <option key={source.planId} value={source.id}
+                  disabled={source.monthlyAmount === null || data.transfers.transfers.filter(other => other.id === source.id).length > 1}>
+                  {source.name} · {source.payorId} · Employee saving {source.monthlyAmount === null ? 'unavailable' : dollars.format(source.monthlyAmount) + '/mo'}
+                </option>)}
+              </select>
+            </label>
+            <p id={`payroll-help-${index}`} className="text-muted-foreground">
+              {data.transfers.rows[index].status === 'attribution'
+                ? 'Attribution only · Already deducted from take-home pay. Excluded from bills and card spending.'
+                : 'Choose a payroll source only if this is the same employee contribution already deducted from your take-home pay. Equal amounts can be separate transfers.'}
+            </p>
+            {data.transfers.rows[index].status === 'unresolved' && <p role="status" className="text-amber-300">{data.transfers.rows[index].issue}</p>}
+            {data.transfers.rows[index].status === 'unresolved' && item !== estimate &&
+              data.transfers.rows[index].transfer?.monthlyAmount != null && <Button variant="outline" size="sm"
+                className="min-h-11" onClick={() => referencePayroll(item.id, item.payrollTransferId!)}>Use current employee contribution</Button>}
+          </div>}
           <details className="text-xs text-muted-foreground">
             <summary className="cursor-pointer py-1">{item.payorId || 'Joint'} · Bill details</summary>
             <div className="mt-2 grid gap-2 sm:grid-cols-3">
@@ -127,12 +161,15 @@ export default function BudgetPlanner({ planId, initialBudget }: { planId?: stri
         </div>
         <p className="mt-5 text-sm">{waterfall.netCashFlow < 0 && data.incomeKnown ? 'Monthly shortfall' : 'Left after bills'}</p>
         <output aria-label="Monthly balance" className={`block break-words py-1 font-display text-4xl font-semibold ${waterfall.netCashFlow < 0 && data.incomeKnown ? 'text-rose-300' : 'text-deco-gold'}`}>{balance}</output>
+        {!data.transfers.resolved && <p className="mt-2 text-sm text-amber-300">Provisional result · Unresolved payroll references still count in bills. Review them before relying on the amount left.</p>}
         <dl className="mt-3 space-y-2 border-y border-white/10 py-3 text-sm">
           <div className="flex justify-between"><dt>Take-home pay</dt><dd>{data.incomeKnown ? monthly(waterfall.takeHome) : 'Unavailable'}</dd></div>
           <div className="flex justify-between"><dt>Monthly bills</dt><dd>{monthly(waterfall.annualCoreBudget)}</dd></div>
+          {data.transfers.attributed.length > 0 && <div className="flex justify-between gap-2"><dt>Payroll attributed (already deducted)</dt><dd>{dollars.format(data.attributedPayrollMonthly)}/mo</dd></div>}
         </dl>
+        {data.manual && items.some(item => item.payrollTransferId) && <p className="mt-3 text-sm text-muted-foreground">Observed take-home pay stays unchanged when modeled contributions change. The effect on your paycheck is unknown until you update observed pay or switch to household income.</p>}
         {view !== 'All' && view !== 'Joint' && <p className="mt-3 text-xs text-muted-foreground">This view includes an equal share of joint bills.</p>}
-        {data.issues.map(issue => <p key={issue} className="mt-3 text-sm text-amber-300">{issue}</p>)}
+        {data.issues.map((issue, index) => <p key={`${index}-${issue}`} className="mt-3 text-sm text-amber-300">{issue}</p>)}
         {!data.manual && data.incomeKnown && <details className="mt-4 text-sm"><summary className="cursor-pointer text-deco-gold">Modeled payroll details</summary>
           <dl className="mt-2 grid grid-cols-2 gap-2 text-xs">
             <dt>Gross pay</dt><dd>{monthly(waterfall.grossIncome)}</dd>

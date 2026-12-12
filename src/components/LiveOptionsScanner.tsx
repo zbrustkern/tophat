@@ -1,167 +1,189 @@
-import React, { useState, useEffect } from 'react';
-import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+"use client";
+
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { getFunctions, httpsCallable } from 'firebase/functions';
-import { Asset } from '@/types/chart';
-import { equitySymbol, isQuotePrice } from '@/lib/portfolioMarketData';
 
-interface LiveOptionsScannerProps {
-  availableCash: number;
-  priorityAsset?: Asset | null;
-  priorityGap?: number;
-}
-
-interface OptionData {
+interface ResearchQuote {
   contractSymbol: string;
-  strike: number;
-  lastPrice: number;
-  impliedVolatility: number;
-  inTheMoney: boolean;
-}
-
-interface ExpirationData {
   expiration: string;
-  puts: OptionData[];
+  strike: number;
+  bid: number;
+  collateral: number;
 }
 
-export function LiveOptionsScanner({ availableCash, priorityAsset, priorityGap }: LiveOptionsScannerProps) {
+interface Scan {
+  symbol: string;
+  budget: number;
+  currentPrice: number;
+  quotes: ResearchQuote[];
+}
+
+const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+const positive = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0;
+const record = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+function futureExpiry(value: unknown, now: number): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const timestamp = Date.parse(`${value}T00:00:00Z`);
+  // With no expiry time in the contract, exclude the current UTC date as well.
+  return Number.isFinite(timestamp) && timestamp > now &&
+    new Date(timestamp).toISOString().slice(0, 10) === value;
+}
+
+function researchQuotes(expirations: unknown[], price: number, budget: number): ResearchQuote[] {
+  const quotes: ResearchQuote[] = [];
+  const now = Date.now();
+  for (const group of expirations) {
+    if (!record(group) || !futureExpiry(group.expiration, now) || !Array.isArray(group.puts)) continue;
+    for (const put of group.puts) {
+      if (!record(put) || typeof put.contractSymbol !== 'string' || !put.contractSymbol.trim() ||
+          !positive(put.strike) || !positive(put.bid) || put.bid > put.strike ||
+          put.strike >= price || put.inTheMoney !== false) continue;
+      // Ask is optional, but a supplied invalid or crossed quote is inconsistent.
+      if (put.ask !== undefined && (!positive(put.ask) || put.ask < put.bid)) continue;
+      if (put.contractSize !== undefined && put.contractSize !== 'REGULAR') continue;
+      const collateral = put.strike * 100;
+      if (!Number.isFinite(collateral) || collateral > budget) continue;
+      quotes.push({
+        contractSymbol: put.contractSymbol.trim(), expiration: group.expiration,
+        strike: put.strike, bid: put.bid, collateral,
+      });
+    }
+  }
+  // Conflicting or duplicated identifiers cannot describe distinct research rows reliably.
+  const counts = new Map<string, number>();
+  quotes.forEach(quote => counts.set(quote.contractSymbol, (counts.get(quote.contractSymbol) ?? 0) + 1));
+  return quotes.filter(quote => counts.get(quote.contractSymbol) === 1);
+}
+
+export function LiveOptionsScanner() {
+  const id = useId();
   const [symbol, setSymbol] = useState('SPY');
-  const [maxCapitalToDeploy, setMaxCapitalToDeploy] = useState<number>(10000);
+  const [budgetInput, setBudgetInput] = useState('10000');
   const [loading, setLoading] = useState(false);
-  const [failure, setFailure] = useState<{ symbol: string; message: string } | null>(null);
-  const [scan, setScan] = useState<{ symbol: string; currentPrice?: number; expirations: ExpirationData[] } | null>(null);
-  const scanSymbol = equitySymbol(symbol);
-  const data = scan?.symbol === scanSymbol ? scan : null;
-  const error = failure?.symbol === scanSymbol ? failure.message : null;
+  const [error, setError] = useState<string | null>(null);
+  const [scan, setScan] = useState<Scan | null>(null);
+  const request = useRef(0);
+  const scanSymbol = symbol.trim().toUpperCase();
+  const budget = Number(budgetInput);
+  const validBudget = budgetInput.trim() !== '' && positive(budget);
+  const validSymbol = /^[A-Z][A-Z0-9.-]{0,14}$/.test(scanSymbol);
 
-  useEffect(() => {
-    if (priorityAsset?.symbol) {
-      setSymbol(priorityAsset.symbol.toUpperCase());
-    }
-  }, [priorityAsset]);
+  useEffect(() => () => { request.current += 1; }, []);
 
-  useEffect(() => {
-    if (priorityGap && priorityGap > 0) {
-      // Suggest a max capital chunk based on the gap, but don't let it exceed available cash or user preference
-      // 10000 is a good default "slug"
-      setMaxCapitalToDeploy(Math.floor(Math.min(priorityGap, availableCash, 10000)));
-    } else {
-      setMaxCapitalToDeploy(Math.floor(Math.min(availableCash, 10000)));
-    }
-  }, [priorityGap, availableCash]);
+  const clearResults = () => {
+    request.current += 1;
+    setScan(null);
+    setError(null);
+    setLoading(false);
+  };
 
-  const handleScan = async () => {
-    if (!scanSymbol) return;
+  const handleScan = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!validSymbol || !validBudget || loading) return;
+    const currentRequest = ++request.current;
     setLoading(true);
     setScan(null);
-    setFailure(null);
+    setError(null);
     try {
-      const functions = getFunctions();
-      const fetchOptionChain = httpsCallable(functions, 'fetch_option_chain');
-      const result = await fetchOptionChain({ symbol: scanSymbol });
-      const resData = result.data as any;
-      if (resData?.success && Array.isArray(resData.expirations)) {
-        setScan({
-          symbol: scanSymbol,
-          currentPrice: isQuotePrice(resData.currentPrice) ? resData.currentPrice : undefined,
-          expirations: resData.expirations
-        });
-      } else {
-        setFailure({ symbol: scanSymbol, message: resData?.message || "Failed to fetch options." });
+      const fetchOptionChain = httpsCallable<{ symbol: string }, unknown>(getFunctions(), 'fetch_option_chain');
+      const { data } = await fetchOptionChain({ symbol: scanSymbol });
+      if (currentRequest !== request.current) return;
+      if (!record(data) || data.success !== true || !Array.isArray(data.expirations)) {
+        throw new Error(record(data) && typeof data.message === 'string' && data.message.trim()
+          ? data.message : 'Option quotes are unavailable. Try scanning again.');
       }
-    } catch (err) {
-      setFailure({ symbol: scanSymbol, message: err instanceof Error ? err.message : "Failed to fetch options." });
+      if (!positive(data.currentPrice)) {
+        throw new Error('Underlying price unavailable. Out-of-the-money quotes cannot be verified. Try scanning again.');
+      }
+      if (data.symbol !== undefined && (typeof data.symbol !== 'string' || data.symbol.trim().toUpperCase() !== scanSymbol)) {
+        throw new Error('The response ticker does not match this scan. Try scanning again.');
+      }
+      setScan({ symbol: scanSymbol, budget, currentPrice: data.currentPrice,
+        quotes: researchQuotes(data.expirations, data.currentPrice, budget) });
+    } catch (failure) {
+      if (currentRequest === request.current) {
+        setScan(null);
+        setError(failure instanceof Error && failure.message ? failure.message : 'Option quotes are unavailable. Try scanning again.');
+      }
     } finally {
-      setLoading(false);
+      if (currentRequest === request.current) setLoading(false);
     }
   };
 
-  // Find recommendations based on cash
-  let recommendation: { option: OptionData, exp: string } | null = null;
-  
-  if (data && data.expirations && data.expirations.length > 0) {
-    // Look at the closest expiration or 30 DTE if available (we just take the second or third if available, or first)
-    // The backend returns the first 3 expirations. Let's just pick the last one (furthest DTE).
-    const expData = data.expirations[data.expirations.length - 1];
-    
-    // Filter options where Strike * 100 <= maxCapitalToDeploy AND Yield > 5%
-    const affordablePuts = expData.puts.filter(p => {
-      if ((p.strike * 100) > maxCapitalToDeploy) return false;
-      const dte = Math.max(1, (new Date(expData.expiration).getTime() - Date.now()) / (1000 * 3600 * 24));
-      const annualizedYield = (p.lastPrice / p.strike) * (365 / dte);
-      if (annualizedYield < 0.05) return false; // 5% minimum
-      return true;
-    });
-    
-    if (affordablePuts.length > 0) {
-      // Sort by strike descending to get the one closest to the money that we can afford
-      affordablePuts.sort((a, b) => b.strike - a.strike);
-      
-      // We also want to ensure it's out of the money
-      const otmPuts = affordablePuts.filter(p => !p.inTheMoney);
-      
-      if (otmPuts.length > 0) {
-        recommendation = { option: otmPuts[0], exp: expData.expiration };
-      } else {
-        recommendation = { option: affordablePuts[0], exp: expData.expiration };
-      }
-    }
-  }
-
   return (
-    <Card className="mt-6 border-indigo-200 shadow-sm">
-      <CardHeader className="bg-indigo-50 border-b border-indigo-100 rounded-t-xl">
-        <CardTitle className="text-lg text-indigo-900 flex items-center gap-2">
-          <span>🎯</span> Live Options Scanner
-        </CardTitle>
-        <p className="text-sm text-indigo-700">Find a Cash-Secured Put that mathematically fits your desired capital deployment chunk while yielding &gt;5% annualized.</p>
+    <Card className="mt-6 min-w-0 rounded-md border-white/20 bg-deco-onyx text-slate-100 shadow-none backdrop-blur-none">
+      <CardHeader className="space-y-2 p-4">
+        <CardTitle className="text-xl normal-case tracking-normal text-slate-100">Options research</CardTitle>
+        <p className="text-sm text-slate-300">Explore put quotes with a hypothetical budget, independent of your portfolio. Inputs and results stay in this view only.</p>
       </CardHeader>
-      <CardContent className="pt-6 space-y-4">
-        <div className="flex items-end gap-4">
-          <div className="space-y-2 flex-1">
-            <Label htmlFor="scanner-symbol">Target Ticker</Label>
-            <Input id="scanner-symbol" value={symbol} onChange={e => { setSymbol(e.target.value); setFailure(null); }} placeholder="e.g. SPY, QQQ, ARKK" />
+      <CardContent className="space-y-4 p-4 pt-0">
+        <form onSubmit={handleScan} className="grid items-start gap-4 sm:grid-cols-2">
+          <div className="min-w-0 space-y-2">
+            <Label htmlFor={`${id}-symbol`}>Target ticker</Label>
+            <Input id={`${id}-symbol`} value={symbol} maxLength={15} autoCapitalize="characters" spellCheck={false}
+              className="h-11 rounded !border-slate-400 text-base focus-visible:ring-2 focus-visible:ring-offset-2"
+              onChange={event => { clearResults(); setSymbol(event.target.value); }}
+              aria-invalid={!validSymbol} aria-describedby={!validSymbol ? `${id}-symbol-help` : undefined} />
+            {!validSymbol && <p id={`${id}-symbol-help`} className="text-sm text-amber-200">Enter a ticker using letters, numbers, dots or hyphens, starting with a letter.</p>}
           </div>
-          <div className="space-y-2 flex-1">
-            <Label>Max Capital to Deploy ($)</Label>
-            <Input type="number" value={maxCapitalToDeploy} onChange={e => setMaxCapitalToDeploy(Number(e.target.value))} />
+          <div className="min-w-0 space-y-2">
+            <Label htmlFor={`${id}-budget`}>Hypothetical budget ($)</Label>
+            <Input id={`${id}-budget`} type="number" inputMode="decimal" min="0" step="any" value={budgetInput}
+              className="h-11 rounded !border-slate-400 text-base focus-visible:ring-2 focus-visible:ring-offset-2"
+              onChange={event => { clearResults(); setBudgetInput(event.target.value); }}
+              aria-invalid={!validBudget} aria-describedby={!validBudget ? `${id}-budget-help` : undefined} />
+            {!validBudget && <p id={`${id}-budget-help`} className="text-sm text-amber-200">Enter a finite budget greater than $0.</p>}
           </div>
-          <Button onClick={handleScan} disabled={loading || !scanSymbol} className="bg-indigo-600 hover:bg-indigo-700">
-            {loading ? "Scanning..." : "Scan Options"}
+          <Button type="submit" disabled={loading || !validSymbol || !validBudget}
+            className="min-h-11 h-auto whitespace-normal rounded bg-deco-gold px-4 py-3 font-sans text-sm normal-case tracking-normal text-deco-onyx shadow-none hover:bg-deco-brass sm:col-span-2 sm:justify-self-start">
+            {loading ? 'Scanning…' : 'Scan options'}
           </Button>
+        </form>
+
+        <p className="text-sm text-slate-300">Quotes may be delayed and market timestamps and execution prices are unverified. Missing bids are excluded and never replaced by last prices. Figures assume a standard 100-share contract and exclude fees. Nonstandard contracts are excluded when identified.</p>
+        {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}
+        <div role="status" aria-live="polite" aria-atomic="true" className="text-sm text-slate-300">
+          {loading ? 'Fetching option quotes…' : scan ? `${scan.quotes.length} eligible put quotes for ${scan.symbol}.` : 'Enter a ticker and hypothetical budget to research quotes.'}
         </div>
-
-        {error && <p role="alert" className="text-red-500 text-sm">{error}</p>}
-
-        {data && (
-          <div className="mt-4 p-4 bg-slate-50 rounded-lg border">
-            <p className="text-sm text-slate-500 mb-4">Quoted Price for {data.symbol} <strong>{data.currentPrice === undefined ? "Unavailable" : `$${data.currentPrice.toFixed(2)}`}</strong></p>
-            
-            {recommendation ? (
-              <div className="space-y-2">
-                <h4 className="font-bold text-emerald-700">✅ Recommended Trade Found</h4>
-                <p className="text-sm">Based on your max capital limit of ${maxCapitalToDeploy.toLocaleString()} and minimum 5% yield, we recommend:</p>
-                <div className="bg-white p-4 rounded border shadow-sm my-2 font-mono text-sm">
-                  <p><strong>Action:</strong> Sell to Open 1 Contract</p>
-                  <p><strong>Symbol:</strong> {recommendation.option.contractSymbol}</p>
-                  <p><strong>Expiration:</strong> {recommendation.exp}</p>
-                  <p><strong>Strike:</strong> ${recommendation.option.strike.toFixed(2)}</p>
-                  <p><strong>Premium (Limit):</strong> ${(recommendation.option.lastPrice).toFixed(2)}</p>
-                  <p><strong>Annualized Yield:</strong> {((recommendation.option.lastPrice / recommendation.option.strike) * (365 / Math.max(1, (new Date(recommendation.exp).getTime() - Date.now()) / (1000 * 3600 * 24))) * 100).toFixed(1)}%</p>
-                </div>
-                <p className="text-sm text-slate-600">
-                  This trade strictly caps your risk at <strong>${(recommendation.option.strike * 100).toLocaleString()}</strong> in cash-collateral (well within your ${maxCapitalToDeploy.toLocaleString()} limit), leaving you with ${ (availableCash - (recommendation.option.strike * 100)).toLocaleString() } in reserve. You will instantly collect <strong>${(recommendation.option.lastPrice * 100).toLocaleString()}</strong> in premium.
-                </p>
+        {scan && (
+          <div className="min-w-0 space-y-3 border-t border-white/20 pt-4">
+            <p className="text-sm text-slate-300">Quoted price for {scan.symbol}: <strong className="text-slate-100 tabular-nums">{dollars.format(scan.currentPrice)}</strong>. Hypothetical budget: <span className="tabular-nums">{dollars.format(scan.budget)}</span>.</p>
+            {scan.quotes.length ? (
+              <div role="region" aria-label="Put quote details" tabIndex={0}
+                className="overflow-x-auto rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-deco-gold">
+                <table className="w-full text-left text-sm">
+                  <caption className="pb-3 text-left text-slate-300">Unranked quotes in provider order. Each strike is below the underlying price. Collateral is strike × 100 for one contract. Actual losses depend on the outcome.</caption>
+                  <thead className="border-b border-white/20 text-slate-300">
+                    <tr>
+                      <th scope="col" className="p-2 pl-0 font-medium">Contract</th>
+                      <th scope="col" className="p-2 font-medium">Expiry (UTC date)</th>
+                      <th scope="col" className="p-2 text-right font-medium">Strike</th>
+                      <th scope="col" className="p-2 text-right font-medium">Bid / share</th>
+                      <th scope="col" className="p-2 pr-0 text-right font-medium">Collateral</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {scan.quotes.map(quote => (
+                      <tr key={quote.contractSymbol} className="border-b border-white/10">
+                        <th scope="row" className="break-all p-2 pl-0 font-medium">{quote.contractSymbol}</th>
+                        <td className="whitespace-nowrap p-2 tabular-nums">{quote.expiration}</td>
+                        <td className="whitespace-nowrap p-2 text-right tabular-nums">{dollars.format(quote.strike)}</td>
+                        <td className="whitespace-nowrap p-2 text-right tabular-nums">{dollars.format(quote.bid)}</td>
+                        <td className="whitespace-nowrap p-2 pr-0 text-right tabular-nums">{dollars.format(quote.collateral)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-            ) : (
-              <div className="space-y-2 text-amber-800 bg-amber-50 p-4 rounded border border-amber-200">
-                <h4 className="font-bold flex items-center gap-2"><span>⚠️</span> No Suitable Trades Found</h4>
-                <p className="text-sm">We couldn&apos;t find a Put option for {symbol.toUpperCase()} that fits under your ${maxCapitalToDeploy.toLocaleString()} capital limit while also meeting the &gt;5% annualized yield requirement.</p>
-                <p className="text-sm font-medium mt-2">Suggestion: Increase your max capital limit if you want to deploy more, or switch to a lower-priced ETF (like SPLG instead of SPY) and scan again.</p>
-              </div>
-            )}
+            ) : <p className="text-sm text-amber-200">No eligible put quotes within this hypothetical budget. Quotes need a positive bid, a strike below the underlying price and a future expiry date.</p>}
+            <p className="text-sm text-slate-300">Missing or inconsistent data is excluded. Expiries must be after today (UTC). These research quotes cannot guarantee execution.</p>
           </div>
         )}
       </CardContent>

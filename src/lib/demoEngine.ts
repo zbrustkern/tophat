@@ -104,13 +104,13 @@ export const DEMO_PLANS: Plan[] = [
       targetAnnualReturn: 0.08,
       initialPrincipal: 1000000,
       monthlyContribution: 2000,
-      mockVix: 15,
+      mockVix: 15, cashTarget: .10, taxType: 'taxable',
       monthsElapsed: 36,
       assets: [
         { id: 'demo-vti', symbol: 'VTI', type: 'equity', riskTier: 'core', price: 250, shares: 2100 },
         { id: 'demo-vxus', symbol: 'VXUS', type: 'equity', riskTier: 'core', price: 60, shares: 3750 },
-        { id: 'demo-bnd', symbol: 'BND', type: 'equity', riskTier: 'core', price: 75, shares: 3600 },
-        { id: 'demo-btc', symbol: 'BTC', type: 'equity', riskTier: 'speculative', price: 65000, shares: 2 },
+        { id: 'demo-bnd', symbol: 'BND', type: 'bond', riskTier: 'core', price: 75, shares: 3600 },
+        { id: 'demo-btc', symbol: 'BTC', type: 'crypto', riskTier: 'speculative', price: 65000, shares: 2 },
         { id: 'demo-hysa', symbol: 'HYSA', type: 'cash', price: 1, shares: 100000 }
       ]
     }

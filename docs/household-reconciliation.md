@@ -114,3 +114,12 @@ This is a proposed handoff between modules. Start with plain typed examples and 
 6. **Then recommendations and shared identity.** Require verified monthly surplus, remaining goal gaps, priority, eligibility and source dates. In the $402 example suggest at most the uncovered $5 for that goal, subject to available cash. A suggestion creates no transfer. Keep shared sign-in separate from permission to see or change financial plans.
 
 **Proposal for Antigravity** — Challenge whether these decisions hold when two real transactions happen to match, two scenarios share the same job, a household aggregate is only partly replaced, or a linked account disappears. Find an example where these rules would still double count or drop money.
+
+## Implementation after Sprint 0007
+
+The [current roadmap](sprints/ROADMAP.md) supersedes the earlier delivery sequence. Use the [sprint results](sprints/SPRINT-0007.md#local-results) to distinguish the implemented cases from the long-term design above.
+
+- Income plan IDs identify sources. Dashboard decisions stored with the selected IDs specify additional income, a whole replacement or a partial annual amount. Changes to the timeline still require a dated schedule.
+- Employee payroll references connect Budget rows to the modeled employee deduction. They do not identify a destination account or match. Budget does not infer identity from equal amounts.
+- Household account shares live in settings. Selected goals divide unreserved principal, with any residual left unassigned. The household uses the account growth assumption on existing principal and the goal assumption on hypothetical future deposits. A linked account missing from the household cannot silently fall back to manual funding.
+- Next Dollar remains paused. Unknown account access, unverified room, observed pay without a bridge, missing expenses or unresolved transfer identities must be visible before suggestions can be adopted.

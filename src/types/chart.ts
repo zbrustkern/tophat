@@ -6,6 +6,7 @@ export interface GlobalIncome {
 }
 
 export interface GlobalSettings {
+  goalShares?: { accountId: string; goalId: string; share: number }[];
   taxRate: number;
   returnRate: number;
   withdrawalRate: number;
@@ -21,6 +22,8 @@ export interface GlobalSettings {
   activePlans?: {
     incomePlanId?: string;
     incomePlanIds?: string[];
+    // Deliberate income decisions, stored atomically with explicit selection.
+    incomeReplacements?: IncomeReplacement[];
     savingsPlanId?: string; // Legacy
     savingsPlanIds?: string[]; // New
     collegePlanId?: string;
@@ -52,6 +55,18 @@ export interface DisasterConfig {
 }
 
 // Income Plan Types
+export type IncomeReplacement = {
+  // Stable saved plan ID, independent of the source it substitutes for.
+  entityId: string;
+} & ({ mode: 'additional' } | {
+  mode: 'portion';
+  replacesEntityId: string;
+  annualAmount: number;
+} | {
+  mode: 'whole';
+  replacesEntityId: string;
+});
+
 export interface IncomeDetails {
   householdEstimate?: boolean;
   priorities?: ('retirement' | 'reserve' | 'home')[];
@@ -173,10 +188,10 @@ export type CollegeChartData = {
 export interface Asset {
   id: string;
   symbol: string;
-  type: 'cash' | 'equity';
+  type: 'cash' | 'equity' | 'bond' | 'crypto';
   price: number;
   shares: number;
-  targetAllocation?: number; // Target percentage of the total equity bucket (e.g. 0.5 for 50%)
+  targetAllocation?: number; // Target percentage of the non-cash holdings (e.g. 0.5 for 50%)
   riskTier?: 'core' | 'growth' | 'speculative';
 }
 
@@ -188,11 +203,15 @@ export interface RebalanceDetails {
   initialPrincipal: number;
   monthlyContribution: number;
   mockVix: number;
+  cashTarget?: number;
+  speculativeCap?: number;
+  useVixOverlay?: boolean;
+  cashFloor?: number;
   monthsElapsed: number; // Keep for backward compatibility/fallback
   startDate?: string;    // YYYY-MM-DD
   assets?: Asset[];
   institution?: string;
-  taxType?: 'preTax' | 'postTax' | 'taxable' | 'crypto';
+  taxType?: 'preTax' | 'postTax' | 'taxable' | 'crypto' | '529';
   portfolioPurpose?: 'Core Wealth' | 'Play Money' | 'Cash Reserve';
 }
 
@@ -210,6 +229,9 @@ export interface BudgetLineItem {
   category: string;
   notes?: string;
   monthlyAmount: number;
+  // Explicit attribution of an employee deduction already included in net pay.
+  // Identity uses the income plan's stable source ID, never its label or amount.
+  payrollTransferId?: string;
 }
 
 export interface BudgetDetails {

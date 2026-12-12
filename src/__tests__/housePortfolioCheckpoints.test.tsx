@@ -91,13 +91,13 @@ describe('standalone House and Portfolio', () => {
   it('clears old scanner results when the ticker changes or a scan fails', async () => {
     fetchOptions.mockResolvedValueOnce({ data: { success: true, currentPrice: 100, expirations: [] } });
     fetchOptions.mockRejectedValueOnce(new Error('Quote unavailable'));
-    render(<LiveOptionsScanner availableCash={1000} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Scan Options' }));
-    expect(await screen.findByText(/Quoted Price for SPY/)).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Target Ticker'), { target: { value: 'QQQ' } });
-    expect(screen.queryByText(/Quoted Price for SPY/)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Scan Options' }));
+    render(<LiveOptionsScanner />);
+    fireEvent.click(screen.getByRole('button', { name: 'Scan options' }));
+    expect(await screen.findByText(/Quoted price for SPY/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Target ticker'), { target: { value: 'QQQ' } });
+    expect(screen.queryByText(/Quoted price for SPY/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Scan options' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Quote unavailable');
-    expect(screen.queryByText(/Quoted Price for/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Quoted price for/)).not.toBeInTheDocument();
   });
 });

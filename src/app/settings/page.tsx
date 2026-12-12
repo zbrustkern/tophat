@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react';
 import { useSettings } from '@/contexts/SettingsContext';
 import { useFinanceScope } from '@/contexts/FinanceScope';
+import { clearIncomeReplacements } from '@/lib/incomeReconciliation';
 import { selectHousehold } from '@/lib/householdSelection';
 import { usePlans } from '@/contexts/PlansContext';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -116,7 +117,7 @@ function SettingsForm({ isDemoMode, isCurrentScope }: { isDemoMode: boolean; isC
     );
   }
 
-  const selected = selectHousehold(plans, formData.activePlans);
+  const selected = selectHousehold(plans, formData.activePlans, formData.goalShares);
   const available = plans.filter(p => p.membership !== 'variant');
   return (
     <main className="max-w-4xl mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
@@ -310,12 +311,12 @@ function SettingsForm({ isDemoMode, isCurrentScope }: { isDemoMode: boolean; isC
         {!guestStart && <Card className="md:col-span-2 bg-card/60 backdrop-blur-md border border-deco-gold/20 shadow-2xl rounded-sm">
           <CardHeader className="pb-3 border-b border-white/10">
             <CardTitle className="text-lg font-display uppercase tracking-widest text-deco-gold">Household plans</CardTitle>
-            <CardDescription className="text-xs text-muted-foreground">Include each job and account once. Saved scenarios stay separate. Selected jobs replace the entire quick estimate and income list. Include every earner. Goals never create automatic payments.</CardDescription>
+            <CardDescription className="text-xs text-muted-foreground">Include each job and account once. Saved scenarios stay separate. Choose income sources here, then map partial replacements and additional jobs on the dashboard. Removing a source clears its replacement links. Goals never create automatic payments.</CardDescription>
           </CardHeader>
           <CardContent className="pt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
             {selected.issues.map(issue => <p key={issue} className="text-amber-300 text-sm">{issue}</p>)}
             {([
-              ['income', 'Income', 'incomePlanIds', 'incomePlanId', selected.income],
+              ['income', 'Income', 'incomePlanIds', 'incomePlanId', selected.incomeSources],
               ['savings', 'Savings goals', 'savingsPlanIds', 'savingsPlanId', selected.savings],
               ['college', 'College goals', 'collegePlanIds', 'collegePlanId', selected.college],
               ['rebalance', 'Portfolios', 'portfolioPlanIds', 'portfolioPlanId', selected.portfolios]
@@ -326,10 +327,14 @@ function SettingsForm({ isDemoMode, isCurrentScope }: { isDemoMode: boolean; isC
                   <label key={p.id} className="flex items-center gap-2 text-sm">
                     <input type="checkbox" checked={included.some(item => item.id === p.id)}
                       onChange={event => {
-                        const ids = included.filter(item => item.planType !== 'income' || p.planType !== 'income' ||
-                          !!item.details.householdEstimate === !!p.details.householdEstimate).map(item => item.id);
+                        const ids = included.map(item => item.id);
                         const next = event.target.checked ? [...ids, p.id] : ids.filter(id => id !== p.id);
-                        edit({ activePlans: { ...formData.activePlans, [key]: next, [legacy]: '' } });
+                        const active = formData.activePlans;
+                        const retained = active?.incomeReplacements?.filter(choice =>
+                          next.includes(choice.entityId) && (choice.mode === 'additional' || next.includes(choice.replacesEntityId)));
+                        edit({ activePlans: { ...active, [key]: next, [legacy]: '',
+                          ...(type === 'income' ? retained?.length ? { incomeReplacements: retained } : clearIncomeReplacements() : {})
+                        } });
                       }} />
                     {p.planName}
                   </label>

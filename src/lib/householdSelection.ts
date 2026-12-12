@@ -1,10 +1,12 @@
 import type { GlobalSettings, Plan, PlanType } from '@/types/chart';
+import { fundingSources } from './goalFunding';
+import { reconcileIncome } from './incomeReconciliation';
 
 type Selection = NonNullable<GlobalSettings['activePlans']>;
 
 // A new independent plan or a saved experiment must never displace the one legacy
 // plan that an existing household was using before explicit selection existed.
-export function selectHousehold(plans: Plan[], active: Selection = {}) {
+export function selectHousehold(plans: Plan[], active: Selection = {}, shares: GlobalSettings['goalShares'] = []) {
   const issues: string[] = [];
   const eligible = plans.filter(p => p.membership !== 'variant');
   function pick<T extends PlanType>(type: T, ids?: string[], old?: string) {
@@ -28,11 +30,9 @@ export function selectHousehold(plans: Plan[], active: Selection = {}) {
     return legacy;
   }
   const chosenIncome = pick('income', active.incomePlanIds, active.incomePlanId);
-  const detailedIncome = chosenIncome.filter(plan => !plan.details.householdEstimate);
-  const income = detailedIncome.length ? detailedIncome : chosenIncome;
-  if (chosenIncome.length > income.length) {
-    issues.push('Selected jobs replace the entire household estimate. Verify that every earner is covered.');
-  }
+  const { income, issues: incomeIssues, provenance: incomeProvenance } = reconcileIncome(chosenIncome, active.incomeReplacements);
+  const incomeSources = active.incomeReplacements === undefined ? income : chosenIncome;
+  issues.push(...incomeIssues);
   const savings = pick('savings', active.savingsPlanIds, active.savingsPlanId);
   const college = pick('college', active.collegePlanIds, active.collegePlanId);
   const portfolios = pick('rebalance', active.portfolioPlanIds, active.portfolioPlanId);
@@ -40,6 +40,10 @@ export function selectHousehold(plans: Plan[], active: Selection = {}) {
   const house = pick('house', undefined, active.housePlanId)[0];
   const links = [...savings, ...college].flatMap(p => p.details.linkedPortfolioIds ?? []);
   if (links.some(id => !portfolios.some(p => p.id === id))) issues.push('A goal references a missing or excluded account.');
-  if (new Set(links).size !== links.length) issues.push('Multiple goals share an account. Confirm the split before relying on goal progress.');
-  return { income, savings, college, portfolios, budget, house, issues };
+  const funding = fundingSources(portfolios, [...savings, ...college], shares);
+  for (const f of funding) {
+    if (f.error) issues.push(f.account.planName + ' · ' +
+      (f.claims.length > 1 ? 'Multiple goals share an account. ' : '') + f.error);
+  }
+  return { funding, income, incomeSources, incomeProvenance, savings, college, portfolios, budget, house, issues };
 }

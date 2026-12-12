@@ -141,7 +141,7 @@ describe('useBudgetCalculations', () => {
     expect(data.waterfall.annualCoreBudget).toBeGreaterThan(58780);
     expect(data.waterfall.annualCoreBudget).toBeLessThan(58790);
 
-    // Total expenses shown is the old value (just budget items)
-    expect(data.totalExpenses).toBe(2500); 
+    // All expense totals include the selected housing costs in the active view.
+    expect(data.totalExpenses).toBeCloseTo(data.waterfall.annualCoreBudget / 12);
   });
 });

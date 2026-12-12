@@ -12,9 +12,10 @@ import { NextDollarRecommendations } from '@/components/NextDollarRecommendation
 import { useFinanceScope } from '@/contexts/FinanceScope';
 import { QuickStart } from '@/components/QuickStart';
 import { canStart, goals } from '@/lib/startingPoint';
-import { includedPlans, inclusion } from '@/lib/dashboardPlans';
-import { projectSavings } from '@/lib/calculations/retirement';
-import { calculateCollegeData } from '@/lib/calculations/college';
+import { includedPlans } from '@/lib/dashboardPlans';
+import { HouseholdIncomeChoices } from '@/components/HouseholdIncomeChoices';
+import { householdGoal } from '@/lib/goalFunding';
+import { GoalShares } from '@/components/GoalShares';
 import { plannerPaths, planHref } from '@/hooks/usePlanNavigation';
 import type { Plan } from '@/types/chart';
 import { AreaChart, Area, ReferenceDot, ReferenceLine, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
@@ -35,11 +36,9 @@ export default function DashboardPage() {
   const router = useRouter();
   const finance = useFinanceScope();
   const { plans, loading, error, guestStart, setGuestStart, isDemoMode } = usePlans();
-  const { settings, loading: waiting, error: settingsError, updateSettings } = useSettings();
+  const { settings, loading: waiting, error: settingsError } = useSettings();
   const { calculateMasterData } = useMasterCalculations();
   const [editing, setEditing] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [notice, setNotice] = useState('');
 
   if (loading || waiting) return <main role="status">Loading household…</main>;
   if (error || !settings) return <main role="alert">{error || settingsError || 'Settings unavailable.'}</main>;
@@ -61,12 +60,8 @@ export default function DashboardPage() {
   const assetPoint = projected ?? openingPoint;
   const source = selected.income[0];
   const known = data.incomeKnown;
-  const billed = !!selected.budget && selected.budget.details.lineItems?.length > 0;
+  const billed = !!selected.budget && data.transfers.rows.some(row => row.status !== 'attribution');
   const available = includedPlans(selected);
-  const pending = plans.flatMap(p => {
-    const choice = inclusion(p, selected);
-    return choice ? [{ plan: p, ...choice }] : [];
-  });
   const priorities = goals.filter(g => source?.details.priorities?.includes(g.key) &&
     !selected.savings.some(plan => plan.details.priority === g.key || (g.key === 'retirement' && plan.details.goalType === 'income_stream')));
   const budgetUrl = selected.budget ? open(selected.budget) : '/budget?plan=new&from=dashboard';
@@ -85,16 +80,9 @@ export default function DashboardPage() {
     ...(!selected.college.length ? [{ label: 'Plan for college', href: '/college?plan=new' }] : []),
     ...(!selected.house ? [{ label: 'Add an owned home', href: '/house?plan=new' }] : [])
   ];
-  const statedGoals = [
-    ...selected.savings.map(plan => {
-      const result = projectSavings(plan, settings, plans, year);
-      return { plan, error: result.error, required: result.requiredSavings / 12, shared: plan.details.linkedPortfolioIds?.length };
-    }),
-    ...selected.college.map(plan => {
-      const result = calculateCollegeData(plan, settings, plans);
-      return { plan, error: result.error || result.warnings.find(w => w.includes('unavailable')), required: result.requiredMonthlyContribution, shared: plan.details.linkedPortfolioIds?.length };
-    })
-  ];
+  const statedGoals = [...selected.savings, ...selected.college].map(plan => ({
+    plan, ...householdGoal(plan, selected.funding, settings)
+  }));
 
   return (
     <main className="mx-auto min-h-screen max-w-7xl space-y-5 pb-8">
@@ -111,22 +99,10 @@ export default function DashboardPage() {
         </div>
       </header>
       {guestStart && <p className="text-sm text-zinc-400">Explore any tool below. Edit estimates here to change your preview. After signing into an empty account you can review these estimates and choose to save them.</p>}
-      {(settingsError || notice) && <p role="alert" className="text-amber-300">{settingsError || notice}</p>}
-      {!isDemoMode && !guestStart && pending.length > 0 && <section className={panel}>
-        <h2 className="font-display text-lg">Saved outside this household</h2>
-        <p className="text-sm text-zinc-400">Include each source once. Detailed jobs replace the entire household estimate. Keep alternatives separate.</p>
-        {pending.map(({ plan, label, patch }) => <div key={plan.id} className="mt-3 flex flex-wrap items-center justify-between gap-2">
-          <Link className={action} href={open(plan)}>{plan.planName}</Link>
-          <Button variant="outline" size="sm" className="h-auto max-w-full whitespace-normal break-words py-2" disabled={saving || !!settingsError}
-            onClick={async () => {
-              setSaving(true);
-              setNotice('');
-              try { await updateSettings({ activePlans: { ...settings.activePlans, ...patch } }); }
-              catch { setNotice('Could not change the household. Check your connection and retry.'); }
-              finally { setSaving(false); }
-            }}>{label}</Button>
-        </div>)}
-      </section>}
+      {settingsError && <p role="alert" className="text-amber-300">{settingsError}</p>}
+      {!isDemoMode && !guestStart && <HouseholdIncomeChoices
+        key={finance.scope.key + JSON.stringify([settings, plans])}
+        plans={plans} selected={selected} settings={settings} disabled={!!settingsError}/>}
       <section className="grid gap-4 lg:grid-cols-[1.15fr_1fr]">
         <div className={panel + ' border-deco-gold/30 bg-gradient-to-br from-[#242218] to-[#101414]'}>
           <p className={caption}>{retirement ? 'Initial retirement income · gross' :
@@ -163,6 +139,12 @@ export default function DashboardPage() {
               ['After spending', billed && known ? monthly(waterfall.netCashFlow) : '—']
             ].map(([label, value]) => <div key={label} className="flex flex-wrap justify-between gap-2 py-1.5 last:text-deco-gold"><dt>{label}</dt><dd className="font-medium tabular-nums">{value}</dd></div>)}
           </dl>
+          {data.transfers.attributed.length > 0 && <details className="mt-3 text-sm text-zinc-300">
+            <summary className="cursor-pointer">Payroll already reflected in take-home pay</summary>
+            {data.transfers.attributed.map(transfer => <p className="mt-1" key={transfer.id}>
+              {transfer.name} · {money(transfer.monthlyAmount ?? 0)}/mo excluded from bills
+            </p>)}
+          </details>}
         </div>
       </section>
       {steps.length > 0 && <section className={panel}>
@@ -173,12 +155,19 @@ export default function DashboardPage() {
       </section>}
       {!!statedGoals.length && <section className={panel}>
         <h2 className="font-display text-lg">Your targets</h2>
-        <p className="mt-1 text-sm text-zinc-400">Each estimate uses its own plan assumptions. Targets don’t deduct cash from Budget.</p>
-        {statedGoals.map(({ plan, required, error, shared }) => <div className="mt-3 flex flex-wrap items-center justify-between gap-2" key={plan.id}>
-          <Link className={action} href={open(plan)}>{plan.planName} <ArrowUpRight size={14}/></Link>
-          <span className="text-sm">{error || (shared && issues.some(i => /account/.test(i)) ? 'Check account links and allocation' :
-            required === null ? 'Due now' : money(required) + '/mo required')}</span>
+        <p className="mt-1 text-sm text-zinc-300">These are total deposit requirements before existing contributions. They do not change your budget.</p>
+        {statedGoals.map(({ plan, required, error, opening, projected, months }) => <div key={plan.id} className="mt-3 border-t border-white/10 pt-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Link className={action} href={open(plan)}>{plan.planName}</Link>
+            <span className="text-sm">{error || (required === null ? 'Due now' : money(required) + '/mo required')}</span>
+          </div>
+          {opening != null && projected != null && <details className="mt-1 text-sm">
+            <summary className="cursor-pointer text-zinc-300">Why this number?</summary>
+            <p className="mt-1 text-zinc-300">{money(opening)} {plan.details.linkedPortfolioIds?.length ? 'from assigned account shares at each account’s rate' : 'from the goal’s opening balance'} grows to {money(projected)} in {months} months before deposits. New deposits use the goal’s return assumption. No withdrawal costs are modeled.</p>
+          </details>}
         </div>)}
+        {!!selected.funding.length && <GoalShares key={finance.scope.key + JSON.stringify(selected.funding)}
+          sources={selected.funding} disabled={!!settingsError || isDemoMode || !!guestStart}/>}
       </section>}
       <section className={panel}>
         <h2 className="font-display text-lg">What’s included</h2>

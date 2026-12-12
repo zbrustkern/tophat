@@ -267,6 +267,7 @@ export default function CollegePlanner({ planId }: { planId: string | null }) {
           </div>
           {!comparison && (portfolios.length > 0 || !!d.linkedPortfolioIds?.length) && <details className="border-t border-white/10 pt-4 text-sm">
             <summary className="cursor-pointer text-deco-gold">Linked portfolios ({d.linkedPortfolioIds?.length ?? 0})</summary>
+                <p className="text-xs text-zinc-300">This standalone estimate uses the full linked balance and the goal’s return. The dashboard applies account shares, restrictions and account growth rates.</p>
             <div className="mt-3 space-y-2">
               {portfolios.map(p => <label key={p.id} className="flex items-center gap-2"><input type="checkbox"
                 checked={d.linkedPortfolioIds?.includes(p.id) ?? false} onChange={e => patch({

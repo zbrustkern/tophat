@@ -55,6 +55,27 @@ beforeEach(() => {
 });
 
 describe('Settings page scope without the provider layout key', () => {
+  it('clears a removed source claim without dropping another job or reviving it on reselect', async () => {
+    render(<SettingsWithoutFinanceContent />);
+    const gig = { entityId: 'gig', mode: 'additional' as const };
+    snapshot('account-a', { activePlans: { incomePlanIds: ['estimate', 'job', 'gig'], incomeReplacements: [
+      { entityId: 'job', mode: 'portion', replacesEntityId: 'estimate', annualAmount: 120000 }, gig
+    ] } });
+    await act(async () => fixture.listeners.get('users/account-a/plans')!({ docs: ['estimate', 'job', 'gig'].map(id => ({
+      id, data: () => ({ planType: 'income', planName: 'Source ' + id,
+        details: { householdEstimate: id === 'estimate', income: 200000, balance: 0 } })
+    })) }));
+    const box = screen.getByRole('checkbox', { name: 'Source job' });
+    expect(box).toBeChecked();
+    fireEvent.click(box);
+    fireEvent.click(box);
+    expect(screen.getByRole('checkbox', { name: 'Source estimate' })).toBeChecked();
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(fixture.write).toHaveBeenCalledWith('users/account-a/settings/global', {
+      activePlans: { incomePlanIds: ['estimate', 'gig', 'job'], incomePlanId: '', incomeReplacements: [gig] }
+    }, { merge: true }));
+  });
+
   it('preserves drafts during listener refreshes, saves just the edits and keeps changes typed during a write', async () => {
     render(<SettingsWithoutFinanceContent />);
     snapshot('account-a', { currentAge: 43, retirementAge: 65 });

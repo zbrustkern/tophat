@@ -6,7 +6,7 @@ import { goals, type Priority } from './startingPoint';
 type Household = ReturnType<typeof selectHousehold>;
 
 export function includedPlans(selected: Household) {
-  return [...selected.income, ...selected.savings, ...selected.college, ...selected.portfolios,
+  return [...selected.incomeSources, ...selected.savings, ...selected.college, ...selected.portfolios,
     selected.budget, selected.house].filter((p): p is NonNullable<typeof p> => !!p);
 }
 
@@ -21,7 +21,7 @@ export function inclusion(plan: Plan, selected: Household) {
       const replaces = selected.income.some(p => !!p.details.householdEstimate !== !!plan.details.householdEstimate);
       return { label: replaces ? plan.details.householdEstimate ? 'Replace all jobs' : 'Replace household estimate'
         : selected.income.length ? 'Add another job' : 'Use for household income',
-        patch: { incomePlanIds: replaces ? [plan.id] : add(selected.income), incomePlanId: '' } };
+        patch: { incomePlanIds: replaces ? [plan.id] : add(selected.income), incomePlanId: '', incomeReplacements: [] } };
     }
     case 'budget': return { label: replace(selected.budget), patch: { budgetPlanId: plan.id } };
     case 'house': return { label: replace(selected.house), patch: { housePlanId: plan.id } };
@@ -36,7 +36,7 @@ export function inclusion(plan: Plan, selected: Household) {
 export function jobDraft(pay: IncomePlan): IncomePlan {
   return {
     id: 'new', planType: 'income', planName: 'Individual job', lastUpdated: new Date(),
-    details: { ...pay.details, householdEstimate: false }
+    details: { ...pay.details, householdEstimate: false, balance: 0 }
   };
 }
 
