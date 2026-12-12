@@ -1,11 +1,13 @@
 import type { BudgetPlan, BudgetLineItem, GlobalSettings, Plan } from '@/types/chart';
 import { selectHousehold } from '@/lib/householdSelection';
+import { activeRecords, commitmentMonth, monthIndex } from '@/lib/calculations/commitments';
+import { todayDate } from '@/lib/calculations/college';
 import { annualCashFlow } from '@/lib/calculations/cashFlow';
 import { incomeYears, projectIncome } from '@/lib/calculations/retirement';
 import { resolveBudgetTransfers } from '@/lib/calculations/budgetTransfers';
 import { calculateAnnualPropertyTax, monthlyPayment } from './useHouseCalculations';
 
-function calculateBudgetData(plan: BudgetPlan, settings: GlobalSettings | null, plans: Plan[], view = 'All') {
+function calculateBudgetData(plan: BudgetPlan, settings: GlobalSettings | null, plans: Plan[], view = 'All', asOf = todayDate()) {
   const { lineItems = [] } = plan.details;
   const selected = selectHousehold(plans, settings?.activePlans, settings?.goalShares);
   const payors = Array.from(new Set([
@@ -110,13 +112,20 @@ function calculateBudgetData(plan: BudgetPlan, settings: GlobalSettings | null, 
     checks.length ? checks.length === selected.income.length : hasBaseline;
   if (manual && !hasManual) issues.push('Enter monthly take-home pay to see what remains after bills.');
   if (manual && view !== 'All' && view !== 'Joint') issues.push('Take-home pay is recorded for the household. Only bill shares are available for this person.');
-  const waterfall = annualCashFlow(checks, payrollSettings, plan, bills * 12, view);
+  const records = settings && plan.id === selected.budget?.id ? activeRecords(settings) : [];
+  const m = commitmentMonth(modeledChecks, records, monthIndex(asOf), manual ? manualAmount : undefined);
+  m.issues.forEach(flag);
+  issues.push(...m.warnings);
+  const bank = m.bank * share('Joint');
+  const bridge = view === 'All' || view === 'Joint' ? m.bridge : 0;
+  const flow = annualCashFlow(manual ? [] : m.updated, payrollSettings, plan, (bills + bank) * 12, view);
+  const waterfall = { ...flow, takeHome: flow.takeHome - bridge * 12, netCashFlow: flow.netCashFlow - bridge * 12 };
   const hysaApy = 0.05;
   const attributedPayrollMonthly = transfers.attributed.reduce((sum, transfer) => sum +
     (transfer.monthlyAmount ?? 0) * (view === 'All' || view === transfer.payorId ? 1 : 0), 0);
   return {
-    cashIssues, modeledChecks, waterfall, incomeSource, incomeKnown, manual, includeHousing, hasHome: !!house, issues, payors: [...payors, 'Joint'],
-    totalExpenses: bills, injectedLineItems, estimateRemainder, transfers, attributedPayrollMonthly,
+    cashIssues, baseBills: bills, bank, bridge, modeledChecks: m.updated, waterfall, incomeSource, incomeKnown, manual, includeHousing, hasHome: !!house, issues, payors: [...payors, 'Joint'],
+    totalExpenses: bills + bank, injectedLineItems, estimateRemainder, transfers, attributedPayrollMonthly,
     floatMetrics: { eligibleFloatMonthlySpend, retainedFloatBuffer: eligibleFloatMonthlySpend, hysaApy, annualFloatYield: eligibleFloatMonthlySpend * hysaApy }
   };
 }

@@ -38,7 +38,7 @@ const cents = (value: number | undefined, name: string) => {
 
 // One month of a repeated plan. Keep the entire waterfall in cents. A blocked
 // destination consumes neither capacity nor the tax benefit of later rows.
-export function nextDollar(facts: NextDollarFacts, preview: Preview) {
+export function nextDollar(facts: NextDollarFacts, preview: Preview, reviewLimit?: number) {
   const monthly = floor(facts.annualSurplus * 100 / 12);
   const blockers = [...facts.blockers];
   if (!Number.isSafeInteger(monthly)) blockers.push('Check the annual surplus.');
@@ -101,7 +101,10 @@ export function nextDollar(facts: NextDollarFacts, preview: Preview) {
       const existingMatch = Math.min(scheduledMonthly, matchMax) * rate;
       const matchRoom = Math.max(0, matchMax - scheduledMonthly);
       matchAt = gross => Math.round(Math.min(gross, matchRoom) * rate);
-      if (goal) gap -= Math.round(scheduledMonthly + existingMatch);
+      if (goal) {
+        const credited = goal.creditedPayroll.filter(r => r.id === job.id).reduce((sum, r) => sum + r.amount, 0);
+        gap -= Math.max(0, Math.round(scheduledMonthly + existingMatch - credited * 100));
+      }
       annualRoom = cents(preview.payrollCeiling, 'the confirmed annual payroll ceiling') -
         Math.ceil(scheduled * 100 - 1e-7) - priorPayroll * 12;
       if (facts.jobs.length > 1 || p.employeeCeiling !== undefined) {
@@ -126,6 +129,7 @@ export function nextDollar(facts: NextDollarFacts, preview: Preview) {
       annualRoom = cents(p.room, 'confirmed annual room after existing deposits');
       grossLimit = Math.min(gap, floor(annualRoom / 12));
     }
+    if (reviewLimit !== undefined) grossLimit = Math.min(grossLimit, cents(reviewLimit, 'the reviewed gross amount'));
     if (gap <= 0) return { issue: 'No additional funding needed at the entered amounts.' };
     if (grossLimit <= 0) return { issue: 'No usable room under the annual, pay or match limits.' };
     if (!remaining) return { issue: 'Higher priorities used the monthly surplus.' };

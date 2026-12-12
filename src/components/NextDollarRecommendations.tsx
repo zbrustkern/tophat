@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { nextDollar, type Priority, type Preview } from '@/lib/calculations/nextDollar';
+import { nextDollar, type Priority, type Preview, type Proposal } from '@/lib/calculations/nextDollar';
 import type { NextDollarFacts } from '@/lib/nextDollarContext';
 import { labels } from '@/lib/calculations/contribution';
 import { wrapperNames } from './ContributionPolicyFields';
@@ -62,7 +62,7 @@ function Destination({ facts, p, edit }: { facts: NextDollarFacts; p: Priority; 
     {retirementAccount && !viaPayroll && <p>Bank transfers use take-home cash. No deduction or employer match is assumed.</p>}
     {goal && <p className="text-zinc-300">{job
       ? 'The chosen paycheck and its existing match count automatically. Enter only additional confirmed funding.'
-      : 'Enter the total already covered by pay or bills, including any match. Use 0 if none. Planned amounts alone do not count.'}</p>}
+      : 'Enter other funding already covered by pay or bills, including any match. Exclude adopted deposits shown in the schedule. Use 0 if none. Planned amounts alone do not count.'}</p>}
     {job && <>
       <p className="text-zinc-300">{job.preTax ? 'Pre-tax' : 'After-tax'} payroll · {money(job.annualScheduled / 12)}/mo scheduled ({money(job.annualScheduled)}/year). {job.rate && job.limit
         ? 'Match assumption · ' + Number((job.rate * 100).toFixed(3)) + '% up to ' + Number((job.limit * 100).toFixed(3)) + '% of pay.'
@@ -76,7 +76,10 @@ function Destination({ facts, p, edit }: { facts: NextDollarFacts; p: Priority; 
   </>;
 }
 
-export function NextDollarRecommendations({ facts }: { facts: NextDollarFacts }) {
+export function NextDollarRecommendations({ facts, onReview }: {
+  facts: NextDollarFacts;
+  onReview?: (priority: Priority, proposal: Proposal, title: string, marginalRate?: number, payrollCeiling?: number) => void;
+}) {
   const [input, setInput] = useState<Preview>(start);
   const { priorities } = input;
   const set = (patch: Partial<Preview>) => setInput(previous => ({ ...previous, ...patch }));
@@ -153,6 +156,12 @@ export function NextDollarRecommendations({ facts }: { facts: NextDollarFacts })
               </dl>
               <p>{p.kind === 'goal' ? 'Monthly funding gap' : 'Monthly request'} · {money(proposal.gap)} → {money(proposal.unmet)} remaining.
                 {proposal.annualRoom !== undefined && ' Annual room before this priority · ' + money(proposal.annualRoom) + '.'}</p>
+              {onReview && <button className={button} onClick={() => {
+                // Review one change against the persisted baseline. Other preview
+                // cards may have consumed shared tax brackets or allocation gaps.
+                const single = nextDollar(facts, { ...input, priorities: [p] }, proposal.gross).outcomes[0];
+                if (single && 'proposal' in single) onReview(p, single.proposal, title, input.marginalRate, input.payrollCeiling);
+              }}>Review this change</button>}
               {mix && <div className="space-y-1 text-zinc-300">
                 <p>Portfolio preview · gross deposit only, excluding any employer match</p>
                 <p>{Object.entries(labels).map(([key, label]) => label + ' ' + money(mix[key as keyof typeof mix])).join(' · ')}</p>

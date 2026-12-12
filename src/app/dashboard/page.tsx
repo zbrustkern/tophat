@@ -10,13 +10,12 @@ import { Button } from '@/components/ui/button';
 import { useRouter } from 'next/navigation';
 import { nextDollarContext } from '@/lib/nextDollarContext';
 import { todayDate } from '@/lib/calculations/college';
-import { NextDollarRecommendations } from '@/components/NextDollarRecommendations';
+import { HouseholdChanges } from '@/components/HouseholdChanges';
 import { useFinanceScope } from '@/contexts/FinanceScope';
 import { QuickStart } from '@/components/QuickStart';
 import { canStart, goals } from '@/lib/startingPoint';
 import { includedPlans } from '@/lib/dashboardPlans';
 import { HouseholdIncomeChoices } from '@/components/HouseholdIncomeChoices';
-import { householdGoal } from '@/lib/goalFunding';
 import { GoalShares } from '@/components/GoalShares';
 import { plannerPaths, planHref } from '@/hooks/usePlanNavigation';
 import type { Plan } from '@/types/chart';
@@ -44,7 +43,7 @@ export default function DashboardPage() {
 
   if (loading || waiting) return <main role="status">Loading household…</main>;
   if (error || !settings) return <main role="alert">{error || settingsError || 'Settings unavailable.'}</main>;
-  if (editing || (!isDemoMode && canStart(plans, settings))) {
+  if (editing || (!isDemoMode && !settings.commitments?.some(r => r?.status === 'active') && canStart(plans, settings))) {
     return <main>
       {settingsError && <p role="alert">{settingsError}</p>}
       {editing && <Button variant="link" onClick={() => setEditing(false)}>Cancel changes</Button>}
@@ -53,9 +52,10 @@ export default function DashboardPage() {
     </main>;
   }
 
-  const data = calculateMasterData(plans, settings)!;
+  const asOf = todayDate();
+  const data = calculateMasterData(plans, settings, asOf)!;
   const { waterfall, totalAssets, trajectory, selected, manual, issues } = data;
-  const nextFacts = nextDollarContext(data, plans, settings, todayDate());
+  const nextFacts = nextDollarContext(data, plans, settings, asOf);
   const allocations = data.allocations.filter(a => a.value > 0);
   const year = new Date().getFullYear();
   const { retirement, milestone, openingPoint } = data;
@@ -83,9 +83,7 @@ export default function DashboardPage() {
     ...(!selected.college.length ? [{ label: 'Plan for college', href: '/college?plan=new' }] : []),
     ...(!selected.house ? [{ label: 'Add an owned home', href: '/house?plan=new' }] : [])
   ];
-  const statedGoals = [...selected.savings, ...selected.college].map(plan => ({
-    plan, ...householdGoal(plan, selected.funding, settings, nextFacts.asOf)
-  }));
+  const statedGoals = data.goalResults;
 
   return (
     <main className="mx-auto min-h-screen max-w-7xl space-y-5 pb-8">
@@ -138,7 +136,8 @@ export default function DashboardPage() {
             {[
               ...(!manual && known ? [['Gross pay', monthly(waterfall.grossIncome)], ['Estimated tax', monthly(waterfall.taxes)], ['Payroll savings', monthly(savings)]] : []),
               ['Take-home pay', known ? monthly(waterfall.takeHome) : '—'],
-              ['Spending', billed ? monthly(waterfall.annualCoreBudget) : 'Add bills'],
+              ['Spending', billed ? monthly(waterfall.annualCoreBudget - data.bank * 12) : 'Add bills'],
+              ...(data.bank ? [['Household commitments', money(data.bank)]] : []),
               ['After spending', billed && known ? monthly(waterfall.netCashFlow) : '—']
             ].map(([label, value]) => <div key={label} className="flex flex-wrap justify-between gap-2 py-1.5 last:text-deco-gold"><dt>{label}</dt><dd className="font-medium tabular-nums">{value}</dd></div>)}
           </dl>
@@ -158,7 +157,7 @@ export default function DashboardPage() {
       </section>}
       {!!statedGoals.length && <section className={panel}>
         <h2 className="font-display text-lg">Your targets</h2>
-        <p className="mt-1 text-sm text-zinc-300">These are total deposit requirements before existing contributions. They do not change your budget.</p>
+        <p className="mt-1 text-sm text-zinc-300">These requirements reflect scheduled household changes. Other existing funding is confirmed in Next Dollar.</p>
         {statedGoals.map(({ plan, required, error, opening, projected, months }) => <div key={plan.id} className="mt-3 border-t border-white/10 pt-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Link className={action} href={open(plan)}>{plan.planName}</Link>
@@ -166,7 +165,7 @@ export default function DashboardPage() {
           </div>
           {opening != null && projected != null && <details className="mt-1 text-sm">
             <summary className="cursor-pointer text-zinc-300">Why this number?</summary>
-            <p className="mt-1 text-zinc-300">{money(opening)} {plan.details.linkedPortfolioIds?.length ? 'from assigned account shares at each account’s rate' : 'from the goal’s opening balance'} grows to {money(projected)} in {months} months before deposits. New deposits use the goal’s return assumption. No withdrawal costs are modeled.</p>
+            <p className="mt-1 text-zinc-300">{money(opening)} {plan.details.linkedPortfolioIds?.length ? 'from assigned account shares at each account’s rate' : 'from the goal’s opening balance'} projects to {money(projected)} in {months} months including scheduled changes. New deposits use the goal’s return assumption. No withdrawal costs are modeled.</p>
           </details>}
         </div>)}
         {!!selected.funding.length && <GoalShares key={finance.scope.key + JSON.stringify(selected.funding)}
@@ -262,7 +261,8 @@ export default function DashboardPage() {
 
       <div className="mt-8">
         {settingsError ? <p role="alert">Next Dollar needs current settings. Reload to check your household inputs.</p> :
-          <NextDollarRecommendations key={finance.scope.key + JSON.stringify(nextFacts)} facts={nextFacts}/>}
+          <HouseholdChanges key={finance.scope.key + JSON.stringify([settings, plans, asOf])} facts={nextFacts}
+            plans={plans} settings={settings} baseline={data} readOnly={isDemoMode || !!guestStart}/>}
       </div>
     </main>
   );

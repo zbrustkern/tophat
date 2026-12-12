@@ -115,7 +115,7 @@ This is a proposed handoff between modules. Start with plain typed examples and 
 
 **Proposal for Antigravity** — Challenge whether these decisions hold when two real transactions happen to match, two scenarios share the same job, a household aggregate is only partly replaced, or a linked account disappears. Find an example where these rules would still double count or drop money.
 
-## Implementation through Sprint 0009
+## Implementation through Sprint 0010
 
 The [current roadmap](sprints/ROADMAP.md) supersedes the earlier delivery sequence. Use the [sprint results](sprints/SPRINT-0007.md#local-results) to distinguish the implemented cases from the long-term design above.
 
@@ -123,3 +123,5 @@ The [current roadmap](sprints/ROADMAP.md) supersedes the earlier delivery sequen
 - Employee payroll references connect Budget rows to the modeled employee deduction. They do not identify a destination account or match. Budget does not infer identity from equal amounts.
 - Household account shares live in settings. Selected goals divide unreserved principal, with any residual left unassigned. A designated Cash Reserve counts its protected principal toward eligible emergency goals and stays unavailable for other uses. The household uses the account growth assumption on existing principal and the goal assumption on hypothetical future deposits. A linked account missing from the household cannot silently fall back to manual funding.
 - [Next Dollar](sprints/SPRINT-0009.md#local-results) previews a locally confirmed priority list. Verified current pay and spending determine cash capacity. The preview subtracts existing payroll from employee room, uses confirmed monthly funding to compute gaps and reports employer match separately. Proposed account deposits reuse Portfolio’s contribution-only projection. Previewing leaves saved plans and household totals unchanged.
+
+- [Adoption and reversal](sprints/SPRINT-0010.md#local-results) use versioned household records. The current budget, household timeline and linked goals read these records together. A proposed goal does not create a withdrawal. Only a confirmed dated draw reduces future account principal.

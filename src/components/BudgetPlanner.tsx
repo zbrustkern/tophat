@@ -164,7 +164,9 @@ export default function BudgetPlanner({ planId, initialBudget }: { planId?: stri
         {!data.transfers.resolved && <p className="mt-2 text-sm text-amber-300">Provisional result · Unresolved payroll references still count in bills. Review them before relying on the amount left.</p>}
         <dl className="mt-3 space-y-2 border-y border-white/10 py-3 text-sm">
           <div className="flex justify-between"><dt>Take-home pay</dt><dd>{data.incomeKnown ? monthly(waterfall.takeHome) : 'Unavailable'}</dd></div>
-          <div className="flex justify-between"><dt>Monthly bills</dt><dd>{monthly(waterfall.annualCoreBudget)}</dd></div>
+          <div className="flex justify-between"><dt>Monthly bills</dt><dd>{dollars.format(data.baseBills)}</dd></div>
+          {data.bank > 0 && <div className="flex justify-between"><dt>Household commitments</dt><dd>{dollars.format(data.bank)}</dd></div>}
+          {data.bridge > 0 && <p>Take-home includes a {dollars.format(data.bridge)} projected payroll reduction.</p>}
           {data.transfers.attributed.length > 0 && <div className="flex justify-between gap-2"><dt>Payroll attributed (already deducted)</dt><dd>{dollars.format(data.attributedPayrollMonthly)}/mo</dd></div>}
         </dl>
         {data.manual && items.some(item => item.payrollTransferId) && <p className="mt-3 text-sm text-muted-foreground">Observed take-home pay stays unchanged when modeled contributions change. The effect on your paycheck is unknown until you update observed pay or switch to household income.</p>}

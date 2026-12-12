@@ -1,8 +1,8 @@
 import type { useMasterCalculations } from '@/hooks/useMasterCalculations';
 import type { GlobalSettings, Plan } from '@/types/chart';
-import { householdGoal } from './goalFunding';
 import { contributionContext } from './contributionContext';
 import { portfolioModel } from './calculations/portfolio';
+import { activeRecords, applies, monthIndex, monthlyDeposit } from './calculations/commitments';
 import type { TaxBasis } from './calculations/payrollDelta';
 
 type Household = NonNullable<ReturnType<ReturnType<typeof useMasterCalculations>['calculateMasterData']>>;
@@ -38,15 +38,16 @@ export function nextDollarContext(data: Household, plans: Plan[], settings: Glob
     const issue = selected.accountIssues[0] || context.warnings[0] || portfolioModel(p.details, asOf).errors[0];
     return { ...context, issue };
   });
-  const goals = [...selected.savings, ...selected.college].map(g => {
-    const result = householdGoal(g, selected.funding, settings, asOf);
+  const goals = data.goalResults.map(({ plan: g, ...result }) => {
     const ids = g.details.linkedPortfolioIds ?? [];
     const eligible = selected.funding.filter(f => f.claims.some(c => c.goal.id === g.id && c.share && c.share > 0))
       .map(f => f.account.id);
     const retirement = g.planType === 'savings' && g.details.goalType === 'income_stream';
     const issue = result.error || (result.required === null ? 'The goal is due now. Review its deadline.' :
       ids.length && !eligible.length ? 'Confirm a positive account share for this goal.' : undefined);
-    return { id: g.id, name: g.planName, issue, required: result.required, months: result.months,
+    const creditedPayroll = activeRecords(settings).filter(r => r.goalId === g.id && r.channel === 'payroll' &&
+      r.kind === 'deposit' && applies(r, monthIndex(asOf))).map(r => ({ id: r.sourceId, amount: monthlyDeposit(r) }));
+    return { creditedPayroll, id: g.id, name: g.planName, issue, required: result.required, months: result.months,
       linked: ids.length > 0, eligible, retirement, preTax: g.details.taxType !== 'postTax' };
   });
   return { asOf, blockers, annualSurplus: waterfall.netCashFlow, incomeSource: data.incomeSource,

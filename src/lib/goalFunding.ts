@@ -2,6 +2,7 @@ import type { CollegePlan, GlobalSettings, RebalancePlan, SavingsPlan } from '@/
 import { savingsAssumptions } from './calculations/retirement';
 import { projectCollege, resolveCollegeInputs } from './calculations/college';
 import { effectiveMonthlyRate, projectMonthlyBalance, solveMonthlyDeposit } from './math/schedule';
+import { accountTimeline, activeRecords, applies, monthIndex, monthlyDeposit } from './calculations/commitments';
 import { valuePortfolio } from './portfolioValue';
 
 export type Goal = CollegePlan | SavingsPlan;
@@ -89,6 +90,8 @@ export function householdGoal(goal: Goal, sources: FundingSource[], settings: Gl
     }
     if (!Number.isFinite(target) || target < 0) return invalid('Review the goal amount.');
     let projected = 0;
+    const records = asOf ? activeRecords(settings) : [];
+    const start = asOf ? monthIndex(asOf) : 0;
     if (ids.length) {
       opening = 0;
       for (const id of ids) {
@@ -101,9 +104,18 @@ export function householdGoal(goal: Goal, sources: FundingSource[], settings: Gl
         if (issue) return invalid(source.account.planName + ' · ' + issue);
         const amount = claim.share * source.available;
         opening += amount;
-        projected += projectMonthlyBalance(amount, 0, effectiveMonthlyRate(source.account.details.targetAnnualReturn ?? settings.returnRate), months);
+        projected += records.length ? accountTimeline(source.account, records, start, months, settings.returnRate,
+          { share: claim.share, goalId: goal.id, available: source.available }).assigned
+          : projectMonthlyBalance(amount, 0, effectiveMonthlyRate(source.account.details.targetAnnualReturn ?? settings.returnRate), months);
       }
     } else projected = projectMonthlyBalance(opening, 0, effectiveMonthlyRate(depositRate), months);
+    for (const r of records) {
+      if (r.goalId !== goal.id || r.kind !== 'deposit' || r.destinationAccountId) continue;
+      const growth = 1 + effectiveMonthlyRate(depositRate);
+      for (let i = 0; i < months; i++) {
+        if (applies(r, start + i)) projected += monthlyDeposit(r) * growth ** (months - i - 1);
+      }
+    }
     // Existing assets grow at their own rates. Only hypothetical future
     // deposits grow at the goal's assumption. No new household flow is created.
     const required = solveMonthlyDeposit(0, Math.max(0, target - projected), effectiveMonthlyRate(depositRate), months);

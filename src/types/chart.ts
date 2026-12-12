@@ -18,7 +18,30 @@ export interface HouseholdPolicy extends ContributionPolicy {
   locations: { asset: InvestmentClass; wrapper: NonNullable<RebalanceDetails['taxType']> }[];
 }
 
+export interface HouseholdCommitment {
+  proposalId: string;
+  label: string;
+  kind: 'deposit' | 'debt' | 'liquidity' | 'withdrawal' | 'job';
+  status: 'active' | 'reversed';
+  effectiveDate: string;
+  endDate?: string;
+  channel: 'bank' | 'payroll';
+  sourceId: string;
+  destinationAccountId?: string;
+  goalId?: string;
+  grossMonthly: number;
+  matchMonthly?: number;
+  preTax?: boolean;
+  marginalRate?: number;
+  observedNet?: number;
+  payrollCeiling?: number;
+  employeeCeiling?: number;
+  allocation?: Record<'cash' | InvestmentClass, number>;
+}
+
 export interface GlobalSettings {
+  commitments?: HouseholdCommitment[];
+  commitmentVersion?: number;
   householdPolicy?: HouseholdPolicy;
   goalShares?: { accountId: string; goalId: string; share: number }[];
   taxRate: number;

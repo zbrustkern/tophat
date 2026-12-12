@@ -8,6 +8,7 @@ import { firestoreFields } from '@/lib/firebase/planStorage';
 import type { GlobalSettings } from '@/types/chart';
 import { DEMO_SETTINGS } from '@/lib/demoEngine';
 import { selectionsCleared } from '@/lib/startingPoint';
+import { defaultSettings } from '@/lib/defaultSettings';
 
 interface SettingsContextType {
   settings: GlobalSettings | null;
@@ -15,24 +16,6 @@ interface SettingsContextType {
   error: string | null;
   updateSettings: (newSettings: Partial<GlobalSettings>) => Promise<void>;
 }
-
-const defaultSettings: GlobalSettings = {
-  taxRate: 0.24,
-  returnRate: 0.07,
-  withdrawalRate: 0.04,
-  inflationRate: 0.03,
-  currentAge: 35,
-  retirementAge: 65,
-  payors: ['Person 1', 'Person 2', 'Joint'],
-  incomes: [
-    { payorId: 'Person 1', amount: 0 },
-    { payorId: 'Person 2', amount: 0 },
-  ],
-  filingStatus: 'Single',
-  stateOfResidence: 'TX',
-  dependents: 0,
-  activePlans: {},
-};
 
 type Scope = ReturnType<typeof useFinanceScope>['scope'];
 interface ScopedSettings {
