@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { Asset } from '@/types/chart';
+import { equitySymbol, isQuotePrice } from '@/lib/portfolioMarketData';
 
 interface LiveOptionsScannerProps {
   availableCash: number;
@@ -29,8 +30,11 @@ export function LiveOptionsScanner({ availableCash, priorityAsset, priorityGap }
   const [symbol, setSymbol] = useState('SPY');
   const [maxCapitalToDeploy, setMaxCapitalToDeploy] = useState<number>(10000);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [data, setData] = useState<{ currentPrice: number, expirations: ExpirationData[] } | null>(null);
+  const [failure, setFailure] = useState<{ symbol: string; message: string } | null>(null);
+  const [scan, setScan] = useState<{ symbol: string; currentPrice?: number; expirations: ExpirationData[] } | null>(null);
+  const scanSymbol = equitySymbol(symbol);
+  const data = scan?.symbol === scanSymbol ? scan : null;
+  const error = failure?.symbol === scanSymbol ? failure.message : null;
 
   useEffect(() => {
     if (priorityAsset?.symbol) {
@@ -49,23 +53,26 @@ export function LiveOptionsScanner({ availableCash, priorityAsset, priorityGap }
   }, [priorityGap, availableCash]);
 
   const handleScan = async () => {
+    if (!scanSymbol) return;
     setLoading(true);
-    setError(null);
+    setScan(null);
+    setFailure(null);
     try {
       const functions = getFunctions();
       const fetchOptionChain = httpsCallable(functions, 'fetch_option_chain');
-      const result = await fetchOptionChain({ symbol: symbol.toUpperCase() });
+      const result = await fetchOptionChain({ symbol: scanSymbol });
       const resData = result.data as any;
-      if (resData && resData.success) {
-        setData({
-          currentPrice: resData.currentPrice,
+      if (resData?.success && Array.isArray(resData.expirations)) {
+        setScan({
+          symbol: scanSymbol,
+          currentPrice: isQuotePrice(resData.currentPrice) ? resData.currentPrice : undefined,
           expirations: resData.expirations
         });
       } else {
-        setError(resData?.message || "Failed to fetch options.");
+        setFailure({ symbol: scanSymbol, message: resData?.message || "Failed to fetch options." });
       }
-    } catch (err: any) {
-      setError(err.message || "An error occurred.");
+    } catch (err) {
+      setFailure({ symbol: scanSymbol, message: err instanceof Error ? err.message : "Failed to fetch options." });
     } finally {
       setLoading(false);
     }
@@ -114,23 +121,23 @@ export function LiveOptionsScanner({ availableCash, priorityAsset, priorityGap }
       <CardContent className="pt-6 space-y-4">
         <div className="flex items-end gap-4">
           <div className="space-y-2 flex-1">
-            <Label>Target Ticker</Label>
-            <Input value={symbol} onChange={e => setSymbol(e.target.value)} placeholder="e.g. SPY, QQQ, ARKK" />
+            <Label htmlFor="scanner-symbol">Target Ticker</Label>
+            <Input id="scanner-symbol" value={symbol} onChange={e => { setSymbol(e.target.value); setFailure(null); }} placeholder="e.g. SPY, QQQ, ARKK" />
           </div>
           <div className="space-y-2 flex-1">
             <Label>Max Capital to Deploy ($)</Label>
             <Input type="number" value={maxCapitalToDeploy} onChange={e => setMaxCapitalToDeploy(Number(e.target.value))} />
           </div>
-          <Button onClick={handleScan} disabled={loading} className="bg-indigo-600 hover:bg-indigo-700">
+          <Button onClick={handleScan} disabled={loading || !scanSymbol} className="bg-indigo-600 hover:bg-indigo-700">
             {loading ? "Scanning..." : "Scan Options"}
           </Button>
         </div>
 
-        {error && <p className="text-red-500 text-sm">{error}</p>}
+        {error && <p role="alert" className="text-red-500 text-sm">{error}</p>}
 
         {data && (
           <div className="mt-4 p-4 bg-slate-50 rounded-lg border">
-            <p className="text-sm text-slate-500 mb-4">Current Price of {symbol.toUpperCase()}: <strong>${data.currentPrice?.toFixed(2)}</strong></p>
+            <p className="text-sm text-slate-500 mb-4">Quoted Price for {data.symbol} <strong>{data.currentPrice === undefined ? "Unavailable" : `$${data.currentPrice.toFixed(2)}`}</strong></p>
             
             {recommendation ? (
               <div className="space-y-2">

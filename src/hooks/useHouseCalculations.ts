@@ -1,21 +1,15 @@
-import { HouseDetails, HousePlan, GlobalSettings } from '@/types/chart';
+import type { GlobalSettings, HouseDetails, HousePlan } from '@/types/chart';
 
 export interface HouseChartData {
-  month: number; // 0 is today, 1 is next month, etc
+  month: number;
   year: number;
   age: number;
-  
-  // For planning
   savingsBalance: number;
   targetBalance: number;
-  
-  // For owned
   principalBalance: number;
   homeValue: number;
   totalInterestPaid: number;
   equity: number;
-  
-  // For scenario
   scenarioPrincipalBalance: number;
   scenarioTotalInterestPaid: number;
 }
@@ -23,13 +17,11 @@ export interface HouseChartData {
 export function calculateAnnualPropertyTax(details: HouseDetails): number {
   const homeValue = details.currentValue || 0;
   let annualPropertyTax = homeValue * (details.annualPropertyTaxRate ?? 0.011);
-
   if (details.useAdvancedPropertyTax && details.assessmentRatio !== undefined && details.localTaxRate !== undefined) {
     const assessedValue = homeValue * details.assessmentRatio;
     const taxableValue = Math.max(0, assessedValue - (details.homesteadExemption || 0));
     annualPropertyTax = taxableValue * details.localTaxRate;
   }
-
   return annualPropertyTax;
 }
 
@@ -39,105 +31,68 @@ export function monthlyPayment(principal: number, annualRate: number, months: nu
   return rate === 0 ? principal / months : principal * rate / -Math.expm1(-months * Math.log1p(rate));
 }
 
+export function mortgageComparison(details: HouseDetails) {
+  const principal = details.currentLoanBalance ?? 0;
+  const baseTerm = details.remainingTermMonths ?? 360;
+  const baseRate = details.interestRate ?? 0.05;
+  const scenarioTerm = details.refinanceTermMonths ?? baseTerm;
+  const scenarioRate = details.refinanceRate ?? baseRate;
+  const extra = details.extraMonthlyPayment ?? 0;
+  const termsValid = [baseTerm, scenarioTerm].every(term => Number.isInteger(term) && term >= (principal > 0 ? 1 : 0) && term <= 1200);
+  const amountsValid = [principal, baseRate, scenarioRate, extra].every(value => Number.isFinite(value) && value >= 0);
+  if (!termsValid || !amountsValid) return null;
+
+  const basePayment = monthlyPayment(principal, baseRate, baseTerm);
+  const scenarioPayment = monthlyPayment(principal, scenarioRate, scenarioTerm) + (principal > 0 ? extra : 0);
+  if (!Number.isFinite(basePayment) || !Number.isFinite(scenarioPayment)) return null;
+  return {
+    principal, baseTerm, baseRate, scenarioTerm, scenarioRate, basePayment, scenarioPayment,
+    hasScenario: details.refinanceRate !== undefined || details.refinanceTermMonths !== undefined || extra > 0,
+  };
+}
+
 export function useHouseCalculations() {
   const calculateHouseData = (plan: HousePlan, settings: GlobalSettings | null, minimumMonths = 360): HouseChartData[] => {
-    const data: HouseChartData[] = [];
-    const details = plan.details;
+    const mortgage = mortgageComparison(plan.details);
+    const appreciation = plan.details.appreciationRate ?? 0.03;
+    let homeValue = plan.details.currentValue ?? plan.details.currentLoanBalance ?? 0;
+    if (!mortgage || !Number.isFinite(appreciation) || appreciation < -1 || !Number.isFinite(homeValue) || homeValue < 0) return [];
+    const { principal, baseTerm, baseRate, scenarioTerm, scenarioRate, basePayment, scenarioPayment } = mortgage;
     const currentYear = new Date().getFullYear();
-    const currentAge = settings?.currentAge || 30;
-    
-    // Owned
-    const initialPrincipal = details.currentLoanBalance || 0;
-    const n = details.remainingTermMonths ?? 360;
-    const annualRate = details.interestRate ?? 0.05;
-    const r = annualRate / 12;
-    const appreciationRate = details.appreciationRate ?? 0.03;
-    const monthlyAppreciation = appreciationRate / 12;
-      
-      const basePayment = monthlyPayment(initialPrincipal, annualRate, n);
+    const currentAge = settings?.currentAge ?? 30;
+    const baseMonthlyRate = baseRate / 12;
+    const scenarioMonthlyRate = scenarioRate / 12;
+    let balance = principal;
+    let scenarioBalance = principal;
+    let interest = 0;
+    let scenarioInterest = 0;
+    const data: HouseChartData[] = [];
+    const months = Math.max(baseTerm, scenarioTerm, Math.min(1200, minimumMonths));
 
-      // Scenarios
-      const extraPay = details.extraMonthlyPayment || 0;
-      const refiRate = details.refinanceRate ?? annualRate;
-      const refiTerm = details.refinanceTermMonths ?? n;
-      const refiR = refiRate / 12;
-      const refiPayment = monthlyPayment(initialPrincipal, refiRate, refiTerm);
-
-      let bal = initialPrincipal;
-      let scenarioBal = initialPrincipal;
-      let totalInterest = 0;
-      let scenarioTotalInterest = 0;
-      let homeValue = details.currentValue ?? initialPrincipal;
-      
-      const maxMonths = Math.max(n, refiTerm, minimumMonths);
-      
-      for (let m = 0; m <= maxMonths; m++) {
-        if (bal <= 0 && scenarioBal <= 0 && m > 0) {
-          // Both paid off, just keep tracking home value
-          data.push({
-            month: m,
-            year: currentYear + Math.floor(m / 12),
-            age: currentAge + Math.floor(m / 12),
-            savingsBalance: 0,
-            targetBalance: 0,
-            principalBalance: 0,
-            homeValue,
-            totalInterestPaid: totalInterest,
-            equity: homeValue,
-            scenarioPrincipalBalance: 0,
-            scenarioTotalInterestPaid: scenarioTotalInterest
-          });
-          homeValue = homeValue * (1 + monthlyAppreciation);
-          continue;
-        }
-        
-        data.push({
-          month: m,
-          year: currentYear + Math.floor(m / 12),
-          age: currentAge + Math.floor(m / 12),
-          savingsBalance: 0,
-          targetBalance: 0,
-          principalBalance: bal,
-          homeValue,
-          totalInterestPaid: totalInterest,
-          equity: homeValue - bal,
-          scenarioPrincipalBalance: scenarioBal,
-          scenarioTotalInterestPaid: scenarioTotalInterest
-        });
-        
-        // Base Amortization
-        if (bal > 0) {
-          const interest = bal * r;
-          const principal = basePayment - interest;
-          totalInterest += interest;
-          bal -= principal;
-          if (bal < 0) bal = 0;
-        }
-        
-        // Scenario Amortization
-        if (scenarioBal > 0) {
-          let payment = 0;
-          let interestRateToUse = r;
-          if (details.refinanceRate !== undefined && details.refinanceTermMonths !== undefined) {
-            payment = refiPayment + extraPay;
-            interestRateToUse = refiR;
-          } else {
-            payment = basePayment + extraPay;
-            interestRateToUse = r;
-          }
-          
-          const interest = scenarioBal * interestRateToUse;
-          const principal = payment - interest;
-          scenarioTotalInterest += interest;
-          scenarioBal -= principal;
-          if (scenarioBal < 0) scenarioBal = 0;
-        }
-        
-        homeValue = homeValue * (1 + monthlyAppreciation);
-      }
-    
+    for (let month = 0; month <= months; month++) {
+      if (![balance, scenarioBalance, homeValue, interest, scenarioInterest].every(Number.isFinite)) return [];
+      data.push({
+        month,
+        year: currentYear + Math.floor(month / 12),
+        age: currentAge + Math.floor(month / 12),
+        savingsBalance: 0,
+        targetBalance: 0,
+        principalBalance: balance,
+        homeValue,
+        totalInterestPaid: interest,
+        equity: homeValue - balance,
+        scenarioPrincipalBalance: scenarioBalance,
+        scenarioTotalInterestPaid: scenarioInterest,
+      });
+      const baseInterest = balance * baseMonthlyRate;
+      const alternativeInterest = scenarioBalance * scenarioMonthlyRate;
+      interest += baseInterest;
+      scenarioInterest += alternativeInterest;
+      balance = month + 1 >= baseTerm ? 0 : Math.max(0, balance + baseInterest - basePayment);
+      scenarioBalance = month + 1 >= scenarioTerm ? 0 : Math.max(0, scenarioBalance + alternativeInterest - scenarioPayment);
+      homeValue *= 1 + appreciation / 12;
+    }
     return data;
   };
-  
   return { calculateHouseData };
 }

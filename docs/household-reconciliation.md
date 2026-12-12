@@ -1,7 +1,7 @@
 # What should count in Tophat?
 
 **Proposed architecture for review · December 12, 2026**
-Companion to [Sprint 0001](sprints/SPRINT-0001.md) and the [widget inventory](widget-review.md). This document describes the target behavior. The [implemented subset and limits](sprints/SPRINT-0002.md) describe what the current preview supports. Existing cloud data was untouched.
+Companion to [Sprint 0001](sprints/SPRINT-0001.md) and the [widget inventory](widget-review.md). This document describes the target behavior. The [selection rules](sprints/SPRINT-0002.md) and [quick start and progressive refinement](sprints/SPRINT-0004.md) describe the current preview. Existing cloud data was untouched.
 
 ## Product decision
 

@@ -16,7 +16,7 @@ import { SUPPORTED_STATES, FilingStatus } from '@/lib/taxes/brackets';
 export default function SettingsPage() {
   const { settings, loading, error, updateSettings } = useSettings();
   const { isDemoMode } = useDemoMode();
-  const { plans, loading: plansLoading, error: planError } = usePlans();
+  const { plans, guestStart, loading: plansLoading, error: planError } = usePlans();
   const [notice, setNotice] = useState('');
   const referenced = (name: string) => name === 'Joint' || plansLoading || !!planError || plans.some(p =>
     (p.planType === 'income' && p.details.payorId === name) ||
@@ -317,11 +317,11 @@ export default function SettingsPage() {
           </CardContent>
         </Card>
 
-        {/* Active Plans */}
-        <Card className="md:col-span-2 bg-card/60 backdrop-blur-md border border-deco-gold/20 shadow-2xl rounded-sm">
+        {/* Guest previews are scoped to this tab. Never persist their IDs in guest settings. */}
+        {!guestStart && <Card className="md:col-span-2 bg-card/60 backdrop-blur-md border border-deco-gold/20 shadow-2xl rounded-sm">
           <CardHeader className="pb-3 border-b border-white/10">
             <CardTitle className="text-lg font-display uppercase tracking-widest text-deco-gold">Household plans</CardTitle>
-            <CardDescription className="text-xs text-muted-foreground">Include each job and account once. Saved scenarios stay separate. Selected Income plans replace the baseline income list. Goals never create automatic payments.</CardDescription>
+            <CardDescription className="text-xs text-muted-foreground">Include each job and account once. Saved scenarios stay separate. Selected jobs replace the entire quick estimate and income list. Include every earner. Goals never create automatic payments.</CardDescription>
           </CardHeader>
           <CardContent className="pt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
             {selected.issues.map(issue => <p key={issue} className="text-amber-300 text-sm">{issue}</p>)}
@@ -337,7 +337,8 @@ export default function SettingsPage() {
                   <label key={p.id} className="flex items-center gap-2 text-sm">
                     <input type="checkbox" checked={included.some(item => item.id === p.id)}
                       onChange={event => {
-                        const ids = included.map(item => item.id);
+                        const ids = included.filter(item => item.planType !== 'income' || p.planType !== 'income' ||
+                          !!item.details.householdEstimate === !!p.details.householdEstimate).map(item => item.id);
                         const next = event.target.checked ? [...ids, p.id] : ids.filter(id => id !== p.id);
                         setFormData({ ...formData, activePlans: { ...formData.activePlans, [key]: next, [legacy]: '' } });
                       }} />
@@ -361,7 +362,7 @@ export default function SettingsPage() {
               </label>
             ))}
           </CardContent>
-        </Card>
+        </Card>}
 
         <Card className="md:col-span-2 bg-card/60 backdrop-blur-md border border-deco-gold/20 shadow-2xl rounded-sm">
           <CardHeader className="flex flex-row justify-between items-start border-b border-white/10 pb-3">

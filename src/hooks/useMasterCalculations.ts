@@ -30,9 +30,12 @@ export function useMasterCalculations() {
     const budget: BudgetPlan = selected.budget ?? {
       id: '', planType: 'budget', planName: '', lastUpdated: new Date(0), details: { lineItems: [] }
     };
-    const { waterfall, issues } = calculateBudgetData(budget, settings, plans);
+    const { waterfall, issues, incomeSource, incomeKnown, manual } = calculateBudgetData(budget, settings, plans);
     const year = new Date().getFullYear();
-    const workingYears = Math.max(0, settings.retirementAge - settings.currentAge);
+    const estimate = selected.income.length === 1
+      ? selected.income[0].details : undefined;
+    const currentAge = estimate?.useGlobalSettings === false ? estimate.currentAge ?? settings.currentAge : settings.currentAge;
+    const workingYears = estimate?.timelineYears ?? Math.max(0, settings.retirementAge - settings.currentAge);
     const home = selected.house ? calculateHouseData(selected.house, settings, 480) : [];
     const accounts = selected.portfolios.map(p => ({
       name: p.planName, value: portfolioTotal(p.details), rate: p.details.targetAnnualReturn ?? settings.returnRate
@@ -66,13 +69,13 @@ export function useMasterCalculations() {
       }
       const homeEquity = home[(i + 1) * 12]?.equity ?? home[home.length - 1]?.equity ?? 0;
       trajectory.push({
-        year: year + i + 1, age: settings.currentAge + i + 1,
+        year: year + i + 1, age: currentAge + i + 1,
         income: flow.grossIncome, takeHome: flow.takeHome, expenses: flow.annualCoreBudget,
         preTaxSavings: flow.preTaxSavings, postTaxSavings: flow.postTaxSavings,
         netCashFlow: flow.netCashFlow, savingsBalance, homeEquity, totalNetWorth: savingsBalance + homeEquity
       });
     }
-    return { waterfall, totalAssets, allocations, trajectory, issues, selected };
+    return { waterfall, totalAssets, allocations, trajectory, issues, selected, incomeSource, incomeKnown, manual };
   }
   return { calculateMasterData };
 }

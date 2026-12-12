@@ -7,6 +7,7 @@ import { db } from '@/lib/firebase/clientApp';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { readPlanDocument } from '@/lib/firebase/planStorage';
 import type { Plan } from '@/types/chart';
+import { guestKey, readGuestStart, type StartingPoint } from '@/lib/startingPoint';
 import { DEMO_PLANS } from '@/lib/demoEngine';
 
 interface PlansContextType {
@@ -15,6 +16,8 @@ interface PlansContextType {
   error: string | null;
   isDemoMode: boolean;
   toggleDemoMode: (enabled?: boolean) => void;
+  guestStart: StartingPoint | null;
+  setGuestStart: (input: StartingPoint | null) => void;
   refreshPlans: () => Promise<void>;
   acceptSavedPlan: (plan: Plan) => void;
   acceptDeletedPlan: (planId: string) => void;
@@ -40,6 +43,16 @@ function refreshPlans() {
 export function PlansProvider({ children }: { children: ReactNode }) {
   const { isDemoMode, toggleDemoMode } = useDemoMode();
   const { scope, isCurrentScope } = useFinanceScope();
+  const [guest, setGuest] = useState<ReturnType<typeof readGuestStart> | undefined>();
+  useEffect(() => {
+    setGuest(scope.kind === 'guest' ? readGuestStart() : undefined);
+  }, [scope]);
+  function setGuestStart(input: StartingPoint | null) {
+    if (scope.kind !== 'guest' || !isCurrentScope()) throw new Error('The current profile changed.');
+    if (input) sessionStorage.setItem(guestKey, JSON.stringify({ input, date: new Date().toISOString() }));
+    else sessionStorage.removeItem(guestKey);
+    setGuest(readGuestStart());
+  }
   const [account, setAccount] = useState<AccountPlans | null>(null);
   const current = account?.scope === scope ? account : null;
 
@@ -106,7 +119,7 @@ export function PlansProvider({ children }: { children: ReactNode }) {
     } : current);
   }, [scope, isCurrentScope]);
 
-  let plans = scope.kind === 'demo' ? DEMO_PLANS : current?.plans ?? EMPTY_PLANS;
+  let plans = scope.kind === 'demo' ? DEMO_PLANS : scope.kind === 'guest' ? guest?.plans ?? EMPTY_PLANS : current?.plans ?? EMPTY_PLANS;
   if (current?.pending.length) {
     plans = [
       ...plans.filter(plan => !current.pending.some(saved => saved.id === plan.id)),
@@ -117,7 +130,9 @@ export function PlansProvider({ children }: { children: ReactNode }) {
   return (
     <PlansContext.Provider value={{
       plans,
-      loading: scope.kind === 'loading' || (scope.kind === 'account' && !!db && !current),
+      guestStart: scope.kind === 'guest' ? guest?.input ?? null : null,
+      setGuestStart,
+      loading: scope.kind === 'loading' || (scope.kind === 'guest' && guest === undefined) || (scope.kind === 'account' && !!db && !current),
       error: current?.error ?? null,
       isDemoMode,
       toggleDemoMode,

@@ -1,22 +1,30 @@
 import { useMemo } from 'react';
-import { Valuations, CARD_DATABASE, AIRLINE_TIERS, SpendCategory, CreditCard, MonthlySpend } from '@/types/optimization';
-import { WalletResult } from './useWalletCalculations';
+import { CARD_DATABASE, AIRLINE_TIERS, type CreditCard, type MonthlySpend, type SpendCategory, type Valuations } from '@/types/optimization';
+import { cardValuePerDollar, SPEND_CATEGORIES, type WalletResult } from './useWalletCalculations';
 
 export interface AirlineOptimizationResult {
   baselineYield: number;
   baselinePoints: number;
   baselineTier: string | null;
-
   newYield: number;
   newPoints: number;
   newTier: string | null;
-
   opportunityCost: number;
+  additionalAnnualFee: number;
   statusGap: number;
   shifts: { category: SpendCategory; amountShifted: number }[];
 }
 
-function spendStatusPoints(card: CreditCard | undefined, annualSpend: number, airline: 'united' | 'american') {
+interface Scenario {
+  points: number;
+  rewards: number;
+  fee: number;
+  shifts: AirlineOptimizationResult['shifts'];
+}
+
+type Airline = keyof typeof AIRLINE_TIERS;
+
+function spendStatusPoints(card: CreditCard | undefined, annualSpend: number, airline: Airline) {
   const rules = card?.statusRules;
   const expectedType = airline === 'united' ? 'PQP' : 'LP';
   if (rules?.airline !== airline || rules.type !== expectedType) return 0;
@@ -24,124 +32,89 @@ function spendStatusPoints(card: CreditCard | undefined, annualSpend: number, ai
   return rules.annualCap ? Math.min(points, rules.annualCap) : points;
 }
 
+function tierFromPoints(points: number, airline: Airline) {
+  return [...AIRLINE_TIERS[airline]].reverse().find(tier => points >= tier.req)?.name ?? null;
+}
+
 export function useAirlineOptimization(
-  monthlySpend: MonthlySpend,
+  _monthlySpend: MonthlySpend,
   valuations: Valuations,
-  organicStatusPoints: { united: number; american: number },
-  targetAirline: 'united' | 'american',
+  organicStatusPoints: Record<Airline, number>,
+  targetAirline: Airline,
   targetTierReq: number,
   walletResult: WalletResult,
   targetCardId: string | null,
   customCards: CreditCard[] = []
 ) {
-  const ALL_CARDS = useMemo(() => [...CARD_DATABASE, ...customCards], [customCards]);
-
-  const getTierFromPoints = (points: number, airline: 'united' | 'american') => {
-    const tiers = AIRLINE_TIERS[airline];
-    for (let i = tiers.length - 1; i >= 0; i--) {
-      if (points >= tiers[i].req) {
-        return tiers[i].name;
-      }
-    }
-    return null;
-  };
-
-  const getCardValuePerDollar = (card: CreditCard, category: SpendCategory) => {
-    let val = 0;
-    if (card.currency === 'CashBack') val = card.multipliers[category] / 100;
-    else if (card.currency === 'UR') val = card.multipliers[category] * valuations.urValue;
-    else if (card.currency === 'MR') val = card.multipliers[category] * valuations.mrValue;
-    else val = card.multipliers[category] * valuations.mileValue;
-    return val;
-  };
+  const cardsById = useMemo(() => new Map([...CARD_DATABASE, ...customCards].map(card => [card.id, card])), [customCards]);
 
   const calculate = (): AirlineOptimizationResult => {
-    const categories: SpendCategory[] = ['groceries', 'gas', 'dining', 'travel', 'wholesale', 'other'];
-
-    const cardsById = new Map(ALL_CARDS.map(card => [card.id, card]));
-    const spendByCard = new Map<string, number>();
-    for (const category of categories) {
+    const baselineSpend = new Map<string, number>();
+    for (const category of SPEND_CATEGORIES) {
       const { cardId, spend } = walletResult.categoryBreakdown[category];
-      spendByCard.set(cardId, (spendByCard.get(cardId) ?? 0) + spend);
+      baselineSpend.set(cardId, (baselineSpend.get(cardId) ?? 0) + spend);
     }
 
-    let baselinePoints = organicStatusPoints[targetAirline];
-    spendByCard.forEach((spend, cardId) => {
-      baselinePoints += spendStatusPoints(cardsById.get(cardId), spend, targetAirline);
-    });
+    const totalPoints = (spendByCard: Map<string, number>) => {
+      let points = organicStatusPoints[targetAirline];
+      spendByCard.forEach((spend, cardId) => {
+        points += spendStatusPoints(cardsById.get(cardId), spend, targetAirline);
+      });
+      return points;
+    };
 
-    const baselineTier = getTierFromPoints(baselinePoints, targetAirline);
-    const targetCard = ALL_CARDS.find(c => c.id === targetCardId);
+    const baseline: Scenario = {
+      points: totalPoints(baselineSpend),
+      rewards: walletResult.totalYield,
+      fee: 0,
+      shifts: [],
+    };
+    let best = baseline;
+    const target = targetCardId ? cardsById.get(targetCardId) : undefined;
+    if (target?.statusRules.airline === targetAirline && baseline.points < targetTierReq) {
+      const movable = SPEND_CATEGORIES.filter(category => {
+        const { cardId, spend } = walletResult.categoryBreakdown[category];
+        return spend > 0 && cardId !== target.id;
+      });
+      const fee = baselineSpend.has(target.id) ? 0 : target.annualFee;
 
-    if (!targetCard || targetCard.statusRules.airline !== targetAirline) {
-      return {
-        baselineYield: walletResult.totalYield,
-        baselinePoints,
-        baselineTier,
-        newYield: walletResult.totalYield,
-        newPoints: baselinePoints,
-        newTier: baselineTier,
-        opportunityCost: 0,
-        statusGap: Math.max(0, targetTierReq - baselinePoints),
-        shifts: []
-      };
+      // At most 63 nonempty combinations of whole categories.
+      for (let subset = 1; subset < 2 ** movable.length; subset++) {
+        const spendByCard = new Map(baselineSpend);
+        const shifts: Scenario['shifts'] = [];
+        let rewards = baseline.rewards;
+        movable.forEach((category, index) => {
+          if ((subset & (1 << index)) === 0) return;
+          const { cardId, spend, yield: priorRewards } = walletResult.categoryBreakdown[category];
+          spendByCard.set(cardId, (spendByCard.get(cardId) ?? 0) - spend);
+          spendByCard.set(target.id, (spendByCard.get(target.id) ?? 0) + spend);
+          shifts.push({ category, amountShifted: spend });
+          rewards += spend * cardValuePerDollar(target, category, valuations) - priorRewards;
+        });
+
+        const points = totalPoints(spendByCard);
+        if (points <= baseline.points) continue;
+        const bestReachesTier = best.points >= targetTierReq;
+        const reachesTier = points >= targetTierReq;
+        const greaterValue = rewards - fee > best.rewards - best.fee;
+        const better = reachesTier
+          ? !bestReachesTier || greaterValue
+          : !bestReachesTier && (points > best.points || (points === best.points && greaterValue));
+        if (better) best = { points, rewards, fee, shifts };
+      }
     }
-
-    let newPoints = baselinePoints;
-    let newYield = walletResult.totalYield;
-    const shifts: { category: SpendCategory; amountShifted: number }[] = [];
-
-    // Prioritize categories where the target card is relatively better
-    const orderedCategories = [...categories].sort((a, b) => {
-      const currentA = walletResult.categoryBreakdown[a];
-      const currentB = walletResult.categoryBreakdown[b];
-      const targetA = getCardValuePerDollar(targetCard, a);
-      const targetB = getCardValuePerDollar(targetCard, b);
-      const baselineRateA = currentA.spend > 0 ? currentA.yield / currentA.spend : 0;
-      const baselineRateB = currentB.spend > 0 ? currentB.yield / currentB.spend : 0;
-      
-      const deltaA = baselineRateA - targetA;
-      const deltaB = baselineRateB - targetB;
-      return deltaA - deltaB; 
-    });
-
-    for (const cat of orderedCategories) {
-      if (newPoints >= targetTierReq) break;
-      const { cardId, spend: annualSpend, yield: baselineYieldForCat } = walletResult.categoryBreakdown[cat];
-      if (annualSpend <= 0 || cardId === targetCard.id) continue;
-
-      const displacedCard = cardsById.get(cardId);
-      const displacedSpend = spendByCard.get(cardId) ?? 0;
-      const targetSpend = spendByCard.get(targetCard.id) ?? 0;
-      const targetGain = spendStatusPoints(targetCard, targetSpend + annualSpend, targetAirline)
-        - spendStatusPoints(targetCard, targetSpend, targetAirline);
-      const displacedLoss = spendStatusPoints(displacedCard, displacedSpend, targetAirline)
-        - spendStatusPoints(displacedCard, displacedSpend - annualSpend, targetAirline);
-      const pointsGained = targetGain - displacedLoss;
-      if (pointsGained <= 0) continue;
-
-      const targetYieldForCat = annualSpend * getCardValuePerDollar(targetCard, cat);
-      spendByCard.set(cardId, displacedSpend - annualSpend);
-      spendByCard.set(targetCard.id, targetSpend + annualSpend);
-      newYield += targetYieldForCat - baselineYieldForCat;
-      newPoints += pointsGained;
-      shifts.push({ category: cat, amountShifted: annualSpend });
-    }
-
-    const opportunityCost = walletResult.totalYield - newYield;
-    const newTier = getTierFromPoints(newPoints, targetAirline);
-    const statusGap = Math.max(0, targetTierReq - newPoints);
 
     return {
-      baselineYield: walletResult.totalYield,
-      baselinePoints,
-      baselineTier,
-      newYield,
-      newPoints,
-      newTier,
-      opportunityCost,
-      statusGap,
-      shifts
+      baselineYield: baseline.rewards,
+      baselinePoints: baseline.points,
+      baselineTier: tierFromPoints(baseline.points, targetAirline),
+      newYield: best.rewards,
+      newPoints: best.points,
+      newTier: tierFromPoints(best.points, targetAirline),
+      opportunityCost: baseline.rewards - best.rewards,
+      additionalAnnualFee: best.fee,
+      statusGap: Math.max(0, targetTierReq - best.points),
+      shifts: best.shifts,
     };
   };
 

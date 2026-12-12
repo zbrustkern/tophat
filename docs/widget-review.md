@@ -2,7 +2,7 @@
 
 December 12, 2026 · Local review of Tophat `staging-workflow` at `7a70819`, PlannerPy `staging` at `c1b8c69` and the identity boundary in NotZeke News at `20068db`.
 
-**Historical inventory** — The findings below describe the original checkout. See the [verification record](sprints/evidence/SPRINT-0001/README.md) for the current implementation.
+**Historical inventory** — The findings below describe the original checkout. See the [first verification record](sprints/evidence/SPRINT-0001/README.md) and [Sprint 0004](sprints/SPRINT-0004.md) for subsequent changes.
 
 **Follow-up** — [Household reconciliation](household-reconciliation.md) revises the long-term integration plan. Keep both retirement questions, verify one overlap case per widget and resolve household inclusion before saving alternatives. See [Sprint 0001](sprints/SPRINT-0001.md) for the current proposed sequence.
 

@@ -14,6 +14,8 @@ interface WalletProfile {
   targetTierReq?: number;
   targetAirline?: 'united' | 'american';
   organicStatus?: { united: number; american: number };
+  airlineSpendSource?: 'manual' | 'wallet';
+  airlineManualSpend?: MonthlySpend;
 }
 
 export function useWalletProfile() {

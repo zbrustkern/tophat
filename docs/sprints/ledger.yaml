@@ -14,3 +14,8 @@ sprints:
     status: done
     created: "2026-12-12T14:59:27+00:00"
     updated: "2026-12-12T14:59:27+00:00"
+  - id: SPRINT-0004
+    title: Start with pay and refine the household
+    status: done
+    created: "2026-12-12T15:19:09+00:00"
+    updated: "2026-12-12T15:19:09+00:00"

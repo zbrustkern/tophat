@@ -5,49 +5,25 @@ import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
-import { useWalletCalculations } from '@/hooks/useWalletCalculations';
+import { DEFAULT_POINT_VALUES, EMPTY_CARD_SELECTION, EMPTY_SPEND, SPEND_CATEGORIES, useWalletCalculations } from '@/hooks/useWalletCalculations';
 import { MonthlySpend, Valuations, CreditCard, SpendCategory, CARD_DATABASE } from '@/types/optimization';
 
 import { useWalletProfile } from '@/hooks/useWalletProfile';
 
 export default function WalletPage() {
   const { isAccount, profile, isSaving, feedback, saveProfile } = useWalletProfile();
+  const [hydrated, setHydrated] = useState(false);
   
-  // Base State
-  const [spend, setSpend] = useState<MonthlySpend>({
-    groceries: 800,
-    gas: 200,
-    dining: 500,
-    travel: 1000,
-    wholesale: 400,
-    other: 2000
-  });
-
-  const [valuations, setValuations] = useState<Valuations>({
-    mileValue: 0.012, 
-    urValue: 0.015, 
-    mrValue: 0.013, 
-    statusTiers: {
-      united: { silver: 0, gold: 1000, platinum: 2500, '1K': 5000 },
-      american: { gold: 500, platinum: 1500, pro: 3000, execPro: 6000 }
-    }
-  });
+  const [spend, setSpend] = useState<MonthlySpend>(EMPTY_SPEND);
+  const [valuations, setValuations] = useState<Valuations>(DEFAULT_POINT_VALUES);
 
   const [customCards, setCustomCards] = useState<CreditCard[]>([]);
   const ALL_CARDS = useMemo(() => [...CARD_DATABASE, ...customCards], [customCards]);
 
-  // Wallet State
-  const [currentWalletIds, setCurrentWalletIds] = useState<Record<SpendCategory, string>>({
-    groceries: 'amex-bcp',
-    gas: 'amex-bcp',
-    dining: 'chase-sapphire-reserve',
-    travel: 'chase-sapphire-reserve',
-    wholesale: 'citi-costco-visa',
-    other: 'citi-double-cash'
-  });
+  const [currentWalletIds, setCurrentWalletIds] = useState<Record<SpendCategory, string>>(EMPTY_CARD_SELECTION);
 
-  const [newCard, setNewCard] = useState<Partial<CreditCard>>({
-    name: 'My Custom Card',
+  const [newCard, setNewCard] = useState<Omit<CreditCard, 'id'>>({
+    name: '',
     annualFee: 0,
     currency: 'CashBack',
     multipliers: { groceries: 1, gas: 1, dining: 1, travel: 1, wholesale: 1, other: 1 },
@@ -55,25 +31,19 @@ export default function WalletPage() {
   });
 
   const handleAddCustomCard = () => {
-    if (!newCard.name) return;
-    const card: CreditCard = {
-      id: `custom-${Date.now()}`,
-      name: newCard.name,
-      annualFee: newCard.annualFee || 0,
-      currency: newCard.currency as any || 'CashBack',
-      multipliers: newCard.multipliers as any,
-      statusRules: newCard.statusRules as any
-    };
-    setCustomCards([...customCards, card]);
-    setNewCard({ ...newCard, name: 'New Card ' + (customCards.length + 1) });
+    const name = newCard.name.trim();
+    if (!name || customCards.length >= 100) return;
+    setCustomCards(cards => [...cards, { ...newCard, name, id: `custom-${crypto.randomUUID()}` }]);
+    setNewCard({ ...newCard, name: '' });
   };
 
   useEffect(() => {
     if (!profile) return;
-    if (profile.spend) setSpend(profile.spend);
-    if (profile.valuations) setValuations(profile.valuations);
-    if (profile.currentWalletIds) setCurrentWalletIds(profile.currentWalletIds);
+    if (profile.spend) setSpend({ ...EMPTY_SPEND, ...profile.spend });
+    if (profile.valuations) setValuations({ ...DEFAULT_POINT_VALUES, ...profile.valuations });
+    if (profile.currentWalletIds) setCurrentWalletIds({ ...EMPTY_CARD_SELECTION, ...profile.currentWalletIds });
     if (profile.customCards) setCustomCards(profile.customCards);
+    setHydrated(true);
   }, [profile]);
 
   const { calculateWallet } = useWalletCalculations(
@@ -91,13 +61,13 @@ export default function WalletPage() {
     <div className="container mx-auto p-4 sm:p-6 lg:p-8 space-y-8 mt-16 max-w-7xl">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight text-slate-900">My Wallet</h1>
-          <p className="text-slate-500 mt-2 text-lg">Optimize your everyday spend across your credit cards.</p>
+          <h1 className="text-3xl font-bold tracking-tight text-foreground">My Wallet</h1>
+          <p className="mt-2 text-lg text-muted-foreground">Compare annual rewards and fees across your credit cards.</p>
         </div>
         {isAccount && (
           <Button
             onClick={() => saveProfile({ spend, valuations, currentWalletIds, customCards })}
-            disabled={isSaving || !profile}
+            disabled={isSaving || !profile || !hydrated}
             className="bg-slate-900 text-white shrink-0"
           >
             {isSaving ? "Saving..." : "Save Wallet Profile"}
@@ -106,7 +76,7 @@ export default function WalletPage() {
       </div>
 
       {feedback && (
-        <p role={feedback.failed ? 'alert' : 'status'} className={feedback.failed ? 'text-sm text-red-800' : 'text-sm text-slate-700'}>
+        <p role={feedback.failed ? 'alert' : 'status'} className={feedback.failed ? 'text-sm text-rose-300' : 'text-sm text-muted-foreground'}>
           {feedback.message}
         </p>
       )}
@@ -114,7 +84,7 @@ export default function WalletPage() {
       <div className="grid lg:grid-cols-12 gap-8">
         
         {/* INPUTS COLUMN */}
-        <div className="lg:col-span-5 space-y-6">
+        <fieldset disabled={isAccount && !hydrated && !feedback?.failed} className="min-w-0 lg:col-span-5 space-y-6">
           <Card className="border-t-4 border-t-indigo-500">
             <CardHeader className="pb-2">
               <CardTitle>1. Monthly Spend</CardTitle>
@@ -122,10 +92,10 @@ export default function WalletPage() {
             </CardHeader>
             <CardContent className="space-y-4 pt-4">
               <div className="grid grid-cols-2 gap-4">
-                {(['groceries', 'gas', 'dining', 'travel', 'wholesale', 'other'] as const).map(cat => (
+                {SPEND_CATEGORIES.map(cat => (
                   <div key={`edit-${cat}`} className="flex items-center gap-2">
-                      <Label className="w-20 capitalize">{cat}</Label>
-                      <Input type="number" className="h-8" value={spend[cat] || 0} onChange={e => setSpend({...spend, [cat]: Number(e.target.value)})} />
+                      <Label htmlFor={`wallet-spend-${cat}`} className="w-20 capitalize">{cat}</Label>
+                      <Input id={`wallet-spend-${cat}`} type="number" min={0} className="h-8" value={spend[cat]} onChange={e => setSpend({...spend, [cat]: Math.max(0, Number(e.target.value))})} />
                   </div>
                 ))}
               </div>
@@ -138,44 +108,68 @@ export default function WalletPage() {
               <p className="text-xs text-slate-500">Assign the best card for each category.</p>
             </CardHeader>
             <CardContent className="space-y-4 pt-4">
-              {(['groceries', 'gas', 'dining', 'travel', 'wholesale', 'other'] as const).map((cat) => (
+              {SPEND_CATEGORIES.map(cat => (
                 <div key={cat} className="space-y-1">
                   <div className="flex justify-between">
-                    <Label className="capitalize text-sm font-semibold">{cat} Card</Label>
+                    <Label htmlFor={`wallet-card-${cat}`} className="capitalize text-sm font-semibold">{cat} Card</Label>
                   </div>
                   <select 
+                    id={`wallet-card-${cat}`}
                     className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
                     value={currentWalletIds[cat] || ''}
                     onChange={e => setCurrentWalletIds({...currentWalletIds, [cat]: e.target.value})}
                   >
+                    <option value="">No card assigned</option>
                     {ALL_CARDS.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                   </select>
                 </div>
               ))}
+              <details className="space-y-3 border-t pt-3">
+                <summary className="cursor-pointer text-sm font-semibold">Add a custom card</summary>
+                <div className="space-y-2">
+                  <Label htmlFor="wallet-custom-name">Custom card name</Label>
+                  <Input id="wallet-custom-name" maxLength={100} value={newCard.name} onChange={e => setNewCard({ ...newCard, name: e.target.value })} />
+                  <Label htmlFor="wallet-custom-fee">Annual fee ($)</Label>
+                  <Input id="wallet-custom-fee" type="number" min={0} step="0.01" value={newCard.annualFee} onChange={e => setNewCard({ ...newCard, annualFee: Math.max(0, Number(e.target.value)) })} />
+                  <Label htmlFor="wallet-custom-currency">Reward currency</Label>
+                  <select id="wallet-custom-currency" className="block w-full rounded-md border bg-background p-2 text-sm" value={newCard.currency} onChange={e => setNewCard({ ...newCard, currency: e.target.value as CreditCard['currency'] })}>
+                    <option value="CashBack">Cash back</option>
+                    <option value="United Miles">United miles</option>
+                    <option value="AA Miles">American miles</option>
+                    <option value="UR">Chase Ultimate Rewards</option>
+                    <option value="MR">Amex Membership Rewards</option>
+                  </select>
+                </div>
+                <fieldset className="grid grid-cols-2 gap-2">
+                  <legend className="mb-2 text-sm">{newCard.currency === 'CashBack' ? 'Cash back (%)' : 'Points per dollar'}</legend>
+                  {SPEND_CATEGORIES.map(category => (
+                    <div key={category}>
+                      <Label htmlFor={`wallet-custom-${category}`} className="capitalize">{category} rewards</Label>
+                      <Input id={`wallet-custom-${category}`} type="number" min={0} step="0.01" value={newCard.multipliers[category]} onChange={e => setNewCard({ ...newCard, multipliers: { ...newCard.multipliers, [category]: Math.max(0, Number(e.target.value)) } })} />
+                    </div>
+                  ))}
+                </fieldset>
+                <Button type="button" variant="outline" disabled={!newCard.name.trim() || customCards.length >= 100} onClick={handleAddCustomCard}>Add Card</Button>
+                {customCards.length >= 100 && <p className="text-xs">This wallet has reached the 100 custom card limit.</p>}
+              </details>
             </CardContent>
           </Card>
 
           <Card className="border-t-4 border-t-slate-500">
             <CardHeader className="pb-2">
               <CardTitle>3. Valuations</CardTitle>
-              <p className="text-xs text-slate-500">How much do you value points (in cents)?</p>
+              <p className="text-xs text-slate-500">Cents per point or mile.</p>
             </CardHeader>
             <CardContent className="space-y-4 pt-4 grid grid-cols-3 gap-2">
-              <div className="space-y-1">
-                <Label className="text-xs">Airline Miles</Label>
-                <Input type="number" step="0.001" className="h-8 text-xs" value={valuations.mileValue} onChange={e => setValuations({...valuations, mileValue: Number(e.target.value)})} />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs">Chase UR</Label>
-                <Input type="number" step="0.001" className="h-8 text-xs" value={valuations.urValue} onChange={e => setValuations({...valuations, urValue: Number(e.target.value)})} />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs">Amex MR</Label>
-                <Input type="number" step="0.001" className="h-8 text-xs" value={valuations.mrValue} onChange={e => setValuations({...valuations, mrValue: Number(e.target.value)})} />
-              </div>
+              {([['mileValue', 'Airline Miles'], ['urValue', 'Chase UR'], ['mrValue', 'Amex MR']] as const).map(([field, label]) => (
+                <div className="space-y-1" key={field}>
+                  <Label htmlFor={`wallet-${field}`} className="text-xs">{label}</Label>
+                  <Input id={`wallet-${field}`} type="number" min={0} step="any" className="h-8 text-xs" value={Number((valuations[field] * 100).toFixed(6))} onChange={e => setValuations({ ...valuations, [field]: Math.max(0, Number(e.target.value)) / 100 })} />
+                </div>
+              ))}
             </CardContent>
           </Card>
-        </div>
+        </fieldset>
 
         {/* RESULTS COLUMN */}
         <div className="lg:col-span-7 space-y-6">

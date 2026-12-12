@@ -27,7 +27,12 @@ export function selectHousehold(plans: Plan[], active: Selection = {}) {
     }
     return legacy;
   }
-  const income = pick('income', active.incomePlanIds, active.incomePlanId);
+  const chosenIncome = pick('income', active.incomePlanIds, active.incomePlanId);
+  const detailedIncome = chosenIncome.filter(plan => !plan.details.householdEstimate);
+  const income = detailedIncome.length ? detailedIncome : chosenIncome;
+  if (chosenIncome.length > income.length) {
+    issues.push('Selected jobs replace the entire household estimate. Verify that every earner is covered.');
+  }
   const savings = pick('savings', active.savingsPlanIds, active.savingsPlanId);
   const college = pick('college', active.collegePlanIds, active.collegePlanId);
   const portfolios = pick('rebalance', active.portfolioPlanIds, active.portfolioPlanId);

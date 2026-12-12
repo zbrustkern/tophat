@@ -47,10 +47,12 @@ const defaultPlan: SavingsPlan = {
 
 export default function SavingsPlanner({ 
   planId, 
-  initialBalance, 
+  initialGoal,
+  initialBalance,
   initialReturnRate 
 }: { 
   planId: string | null;
+  initialGoal?: SavingsPlan;
   initialBalance?: number;
   initialReturnRate?: number;
 }) {
@@ -66,6 +68,7 @@ export default function SavingsPlanner({
         return { ...existing, details: { ...details, goalType } };
       }
     }
+    if (initialGoal) return initialGoal;
     if (initialBalance !== undefined || initialReturnRate !== undefined) {
       return {
         ...defaultPlan,

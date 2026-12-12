@@ -6,7 +6,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { usePlans } from "@/contexts/PlansContext";
 import { useSettings } from "@/contexts/SettingsContext";
 import { HousePlan, HouseDetails } from '@/types/chart';
-import { useHouseCalculations, HouseChartData } from '@/hooks/useHouseCalculations';
+import { mortgageComparison, useHouseCalculations } from '@/hooks/useHouseCalculations';
 import { usePlanManagement } from '@/hooks/usePlanManagement';
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -72,15 +72,21 @@ export default function HousePlanner({ planId }: { planId: string | null }) {
   }, planId);
 
   const { calculateHouseData } = useHouseCalculations();
-  const [chartData, setChartData] = useState<HouseChartData[]>(() => planId ? calculateHouseData(plan, settings) : []);
+  const [projection, setProjection] = useState<HousePlan | null>(planId ? plan : null);
+  const chartData = projection ? calculateHouseData(projection, settings) : [];
+  const mortgage = projection ? mortgageComparison(projection.details) : null;
+  const final = chartData.at(-1);
+  const formatDollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format;
   const { loading, error, savePlan } = usePlanManagement<HousePlan>();
 
   const handleChange = (evt: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     setIsDirty(true);
     const { name, value } = evt.target;
-    let newValue: string | number = value;
+    let newValue: string | number | undefined = value;
 
-    if (["expectedMortgageRate", "interestRate", "annualPropertyTaxRate", "appreciationRate", "refinanceRate"].includes(name)) {
+    if (value === '' && ['refinanceRate', 'refinanceTermMonths'].includes(name)) {
+      newValue = undefined;
+    } else if (["interestRate", "annualPropertyTaxRate", "appreciationRate", "refinanceRate", "assessmentRatio", "localTaxRate"].includes(name)) {
       newValue = parseFloat(value) / 100;
       if (isNaN(newValue)) newValue = 0;
     } else if (name !== "planName" && name !== "status" && name !== "state") {
@@ -131,7 +137,7 @@ export default function HousePlanner({ planId }: { planId: string | null }) {
 
   const updateChart = () => {
     setIsDirty(false);
-    setChartData(calculateHouseData(plan, settings));
+    setProjection(plan);
   };
 
   const handleSave = async () => {
@@ -143,7 +149,7 @@ export default function HousePlanner({ planId }: { planId: string | null }) {
       const savedPlan = await savePlan(plan);
       if (completeSave(plan, savedPlan)) {
         setIsDirty(false);
-        setChartData(calculateHouseData(savedPlan, settings));
+        setProjection(savedPlan);
       }
     } catch (error) {
       console.error("Error saving plan:", error);
@@ -160,7 +166,7 @@ export default function HousePlanner({ planId }: { planId: string | null }) {
             Real Estate Planner
           </CardTitle>
           <CardDescription className="text-muted-foreground font-light text-xs">
-            Manage your mortgage and home equity
+            Compare monthly principal and interest, payoff time, and total interest for your current loan and a refinance.
           </CardDescription>
         </CardHeader>
         <CardContent className="pt-6 space-y-6">
@@ -169,8 +175,8 @@ export default function HousePlanner({ planId }: { planId: string | null }) {
           <div className="grid md:grid-cols-3 gap-6 mt-6">
             <FormField label="Current Home Value ($)" name="currentValue" value={plan.details.currentValue ?? 0} onChange={handleChange} placeholder="600000" />
             <FormField label="Current Loan Balance ($)" name="currentLoanBalance" value={plan.details.currentLoanBalance ?? 0} onChange={handleChange} placeholder="400000" />
-            <FormField label="Interest Rate (%)" name="interestRate" value={plan.details.interestRate ?? 0} onChange={handleChange} isPercentage placeholder="5" />
-            <FormField label="Remaining Term (Months)" name="remainingTermMonths" value={plan.details.remainingTermMonths ?? 0} onChange={handleChange} placeholder="360" />
+            <FormField label="Interest Rate (%)" name="interestRate" value={plan.details.interestRate ?? 0.05} onChange={handleChange} isPercentage placeholder="5" />
+            <FormField label="Remaining Term (Months)" name="remainingTermMonths" value={plan.details.remainingTermMonths ?? 360} onChange={handleChange} placeholder="360" />
             <FormField label="Annual Home Insurance ($)" name="annualHomeInsurance" value={plan.details.annualHomeInsurance ?? 0} onChange={handleChange} placeholder="1500" />
             <FormField label="Annual Maintenance ($)" name="annualMaintenance" value={plan.details.annualMaintenance ?? 0} onChange={handleChange} placeholder="2000" />
 
@@ -247,8 +253,8 @@ export default function HousePlanner({ planId }: { planId: string | null }) {
             <h3 className="text-xs font-display uppercase tracking-widest text-deco-gold mb-4">Scenario Analysis</h3>
             <div className="grid md:grid-cols-3 gap-6">
               <FormField label="Extra Monthly Principal ($)" name="extraMonthlyPayment" value={plan.details.extraMonthlyPayment ?? 0} onChange={handleChange} placeholder="200" />
-              <FormField label="Refinance Rate (%)" name="refinanceRate" value={plan.details.refinanceRate ?? 0} onChange={handleChange} isPercentage placeholder="4.5" />
-              <FormField label="Refinance Term (Months)" name="refinanceTermMonths" value={plan.details.refinanceTermMonths ?? 0} onChange={handleChange} placeholder="360" />
+              <FormField label="Refinance Rate (%)" name="refinanceRate" value={plan.details.refinanceRate ?? ''} onChange={handleChange} isPercentage placeholder="4.5" />
+              <FormField label="Refinance Term (Months)" name="refinanceTermMonths" value={plan.details.refinanceTermMonths ?? ''} onChange={handleChange} placeholder="360" />
             </div>
           </div>
         </CardContent>
@@ -262,12 +268,28 @@ export default function HousePlanner({ planId }: { planId: string | null }) {
         </CardFooter>
       </Card>
 
-      {chartData.length > 0 && (
+      {projection && !final && <p role="alert" className="text-rose-400 text-sm">Enter valid mortgage rates, balances and whole-month terms up to 1,200 months.</p>}
+      {mortgage && final && (
         <Card className="bg-card/60 backdrop-blur-md border border-deco-gold/20 shadow-2xl rounded-sm">
           <CardHeader className="border-b border-white/10">
             <CardTitle className="text-xl font-display font-semibold uppercase tracking-widest text-deco-gold">Amortization & Value</CardTitle>
           </CardHeader>
-          <CardContent className="h-[400px]">
+          <CardContent className="space-y-4 pt-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="rounded-sm border border-white/10 p-3">
+                <h3 className="font-semibold">Current mortgage</h3>
+                <p>{formatDollars(mortgage.basePayment)} per month in principal and interest</p>
+                <p className="text-sm text-muted-foreground">{formatDollars(final.totalInterestPaid)} total interest</p>
+                <p className="text-sm text-muted-foreground">{chartData.find(point => point.principalBalance === 0)?.month ?? mortgage.baseTerm} months to payoff</p>
+              </div>
+              {mortgage.hasScenario && <div className="rounded-sm border border-deco-gold/30 p-3">
+                <h3 className="font-semibold">What if</h3>
+                <p>{formatDollars(mortgage.scenarioPayment)} per month including extra principal</p>
+                <p className="text-sm text-muted-foreground">{formatDollars(final.scenarioTotalInterestPaid)} total interest</p>
+                <p className="text-sm text-muted-foreground">{chartData.find(point => point.scenarioPrincipalBalance === 0)?.month ?? mortgage.scenarioTerm} months to payoff</p>
+              </div>}
+            </div>
+            <div className="h-[300px] sm:h-[400px]">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={chartData} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
                 <defs>
@@ -284,7 +306,7 @@ export default function HousePlanner({ planId }: { planId: string | null }) {
                     <stop offset="95%" stopColor="#eab308" stopOpacity={0}/>
                   </linearGradient>
                 </defs>
-                <XAxis dataKey="age" label={{ value: 'Age', position: 'insideBottomRight', offset: 0 }} />
+                <XAxis dataKey="month" label={{ value: 'Months', position: 'insideBottomRight', offset: 0 }} />
                 <YAxis tickFormatter={(val) => `$${(val/1000).toFixed(0)}k`} />
                 <CartesianGrid strokeDasharray="3 3" vertical={false} />
                 <Tooltip formatter={(value: number) => `$${value.toLocaleString(undefined, {maximumFractionDigits:0})}`} />
@@ -292,11 +314,12 @@ export default function HousePlanner({ planId }: { planId: string | null }) {
                 
                   <Area type="monotone" name="Home Value" dataKey="homeValue" stroke="#94a3b8" fillOpacity={1} fill="url(#colorTarget)" />
                   <Area type="monotone" name="Base Loan Balance" dataKey="principalBalance" stroke="#0d9488" fillOpacity={1} fill="url(#colorPrimary)" />
-                  {((plan.details.extraMonthlyPayment && plan.details.extraMonthlyPayment > 0) || plan.details.refinanceRate) && (
+                  {mortgage.hasScenario && (
                     <Area type="monotone" name="Scenario Loan Balance" dataKey="scenarioPrincipalBalance" stroke="#eab308" fillOpacity={1} fill="url(#colorScenario)" />
                   )}
               </AreaChart>
             </ResponsiveContainer>
+            </div>
           </CardContent>
         </Card>
       )}

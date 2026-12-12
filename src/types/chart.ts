@@ -53,6 +53,8 @@ export interface DisasterConfig {
 
 // Income Plan Types
 export interface IncomeDetails {
+  householdEstimate?: boolean;
+  priorities?: ('retirement' | 'reserve' | 'home')[];
   currentAge?: number;
   timelineYears?: number;
   retirementTaxRate?: number;
@@ -97,6 +99,8 @@ export type IncomeChartData = {
 
 // Savings Goal Plan Types
 export interface SavingsDetails {
+  comparisonIncomeId?: string;
+  priority?: 'retirement' | 'reserve' | 'home';
   goalType: 'income_stream' | 'target_amount';
   
   // For 'income_stream'

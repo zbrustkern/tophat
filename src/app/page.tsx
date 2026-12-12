@@ -1,6 +1,10 @@
 "use client";
 
 import Link from 'next/link';
+import { useFinanceScope } from '@/contexts/FinanceScope';
+import { QuickStart } from '@/components/QuickStart';
+import { canStart } from '@/lib/startingPoint';
+import { useSettings } from '@/contexts/SettingsContext';
 import { PlusCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import PlanPreview from '@/components/PlanPreview';
@@ -20,7 +24,10 @@ const newPlanLinks = [
 ] as const;
 
 export default function Home() {
-  const { plans, loading, error, isDemoMode, toggleDemoMode } = usePlans();
+  const finance = useFinanceScope();
+  const { plans, loading, error, isDemoMode, toggleDemoMode, guestStart } = usePlans();
+  const { settings, loading: settingsLoading, error: settingsError } = useSettings();
+  const start = !loading && !settingsLoading && !isDemoMode && !error && !settingsError && settings && canStart(plans, settings);
   const { deletePlan, error: deleteError } = usePlanManagement<Plan>();
 
   const handleDelete = async (planId: string) => {
@@ -33,11 +40,14 @@ export default function Home() {
 
   return (
     <main className="bg-deco-pattern min-h-screen pb-12" data-version="1.1.3">
+      {start && settings && <QuickStart finance={finance} settings={settings}/>}
+      {guestStart && <Link href="/dashboard" className="mb-4 block text-deco-gold underline">Open or edit your tab preview</Link>}
       <div className="mb-6 space-y-4">
-        <h1 className="text-2xl font-display uppercase tracking-widest text-deco-gold">Your Financial Plans</h1>
+        {start ? <h2 className="text-xl font-display">Or open a planner directly</h2> :
+          <h1 className="text-2xl font-display uppercase tracking-widest text-deco-gold">Your Financial Plans</h1>}
         <div className="flex flex-col flex-wrap gap-2 sm:flex-row">
           {newPlanLinks.map(({ type, label }) => (
-            <Button key={type} variant={type === 'college' ? 'default' : 'outline'} asChild>
+            <Button key={type} variant="outline" asChild>
               <Link href={`${plannerPaths[type]}?plan=new`}>
                 <PlusCircle className="mr-2 h-4 w-4" />
                 {label}
@@ -67,10 +77,10 @@ export default function Home() {
       ) : plans.length > 0 ? (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           {plans.map(plan => (
-            <PlanPreview key={plan.id} plan={plan} onDelete={isDemoMode ? undefined : handleDelete} />
+            <PlanPreview key={plan.id} plan={plan} onDelete={isDemoMode || guestStart ? undefined : handleDelete} />
           ))}
         </div>
-      ) : !error && (
+      ) : !error && !start && (
         <Card>
           <CardHeader>
             <CardTitle>No Plans Yet</CardTitle>

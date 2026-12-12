@@ -23,6 +23,7 @@ import {
 import { Trash2, Plus, RefreshCw, Camera, History } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { getFunctions, httpsCallable } from "firebase/functions";
+import { applyPortfolioQuotes, equitySymbols, loadPortfolioQuotes, reconstructPortfolio } from '@/lib/portfolioMarketData';
 import { db } from '@/lib/firebase/firestore';
 import { HistoryTracker } from "./HistoryTracker";
 import { LiveOptionsScanner } from "./LiveOptionsScanner";
@@ -66,56 +67,35 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
   const [isDirty, setIsDirty] = useState(false);
   const [results, setResults] = useState(() => calculateRebalanceData(plan));
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [quoteStatus, setQuoteStatus] = useState<string | null>(null);
 
   const refreshPrices = async () => {
-    if (isDemoMode || scope.kind === 'loading' || !isCurrentScope() || !plan.details.assets?.length) return;
-    
+    if (isDemoMode || scope.kind === 'loading' || !isCurrentScope() || !equitySymbols(plan.details).length) return;
     setIsRefreshing(true);
-    setIsDirty(true);
-    
+    setQuoteStatus(null);
     try {
-      const functions = getFunctions();
-      const fetchQuote = httpsCallable(functions, 'fetch_quote');
-      
-      const vixPromise = fetchQuote({ symbol: '^VIX' }).catch(e => {
-        console.error('Failed to fetch VIX', e);
-        return null;
+      const fetchQuote = httpsCallable<{ symbol: string }, { success: boolean; price?: number }>(getFunctions(), 'fetch_quote');
+      const { prices, unavailable } = await loadPortfolioQuotes(plan.details, async symbol => {
+        const { data } = await fetchQuote({ symbol });
+        return data.success ? data.price : undefined;
       });
-
-      const updatedAssets = await Promise.all(
-        plan.details.assets.map(async (asset) => {
-          if (asset.type !== 'equity' || !asset.symbol) return asset;
-          
-          try {
-            const result = await fetchQuote({ symbol: asset.symbol });
-            const data = result.data as { success: boolean; price?: number };
-            
-            if (data && data.success && typeof data.price === 'number') {
-              return { ...asset, price: data.price };
-            }
-          } catch (e) {
-            console.error(`Failed to fetch price for ${asset.symbol}`, e);
-          }
-          return asset;
-        })
-      );
-      
-      const vixResult = await vixPromise;
       if (!isCurrentScope()) return;
-      const vixData = vixResult?.data as { success: boolean; price?: number } | undefined;
-      const newVix = (vixData && vixData.success && typeof vixData.price === 'number') 
-        ? vixData.price 
-        : plan.details.mockVix;
-      
-      setPlan(prev => ({
-        ...prev,
-        details: { ...prev.details, assets: updatedAssets, mockVix: newVix }
-      }));
-    } finally {
-      if (isCurrentScope()) {
-        setIsRefreshing(false);
-        toast({ title: "Prices Refreshed", description: "Live market prices & VIX have been applied." });
+      if (!prices.size) {
+        setQuoteStatus('No quotes were refreshed. Your previous prices and VIX are still in use.');
+        return;
       }
+      setPlan(previous => {
+        const details = applyPortfolioQuotes(previous.details, plan.details, prices);
+        return details === previous.details ? previous : { ...previous, details };
+      });
+      setIsDirty(true);
+      setQuoteStatus(unavailable.length
+        ? `Previous values retained for ${unavailable.join(', ')}. Market timestamps are unavailable.`
+        : 'Latest available quotes retrieved. Market timestamps are unavailable.');
+    } catch {
+      if (isCurrentScope()) setQuoteStatus('Could not refresh quotes. Your previous prices and VIX are still in use.');
+    } finally {
+      if (isCurrentScope()) setIsRefreshing(false);
     }
   };
 
@@ -226,7 +206,7 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
       return;
     }
 
-    const symbols = plan.details.assets?.filter(a => a.type === 'equity' && a.symbol).map(a => a.symbol) || [];
+    const symbols = equitySymbols(plan.details);
     if (symbols.length === 0) {
       toast({ title: "No Equities", description: "You need at least one equity asset with a ticker to backfill prices.", variant: "destructive" });
       return;
@@ -247,31 +227,27 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
       }
 
       let snapshotsCreated = 0;
+      let datesSkipped = 0;
       const { doc, setDoc } = await import('firebase/firestore');
-      
-      for (const [dateStr, priceMap] of Object.entries(data.prices)) {
+
+      for (const [date, priceMap] of Object.entries(data.prices)) {
         if (!isCurrentScope()) return;
-        const backfillDetails = JSON.parse(JSON.stringify(plan.details));
-        
-        for (const asset of backfillDetails.assets) {
-          if (asset.type === 'equity' && asset.symbol && priceMap[asset.symbol]) {
-            asset.price = priceMap[asset.symbol];
-          }
+        const timestamp = new Date(`${date}T00:00:00Z`);
+        const details = reconstructPortfolio(plan.details, priceMap);
+        if (!details || !Number.isFinite(timestamp.getTime()) || timestamp.toISOString().slice(0, 10) !== date) {
+          datesSkipped++;
+          continue;
         }
-        
-        backfillDetails.mockVix = 15;
-        
-        const historyRef = doc(database, 'users', scope.uid, 'plans', plan.id, 'history', dateStr);
-        await setDoc(historyRef, {
-          timestamp: new Date(dateStr),
-          planType: plan.planType,
-          details: backfillDetails
-        });
+        const historyRef = doc(database, 'users', scope.uid, 'plans', plan.id, 'history', `reconstruction-${date}`);
+        await setDoc(historyRef, { timestamp, planType: plan.planType, details, historySource: 'reconstructed' });
         snapshotsCreated++;
       }
-      
+
       if (!isCurrentScope()) return;
-      toast({ title: "Backfill Complete", description: `Successfully generated ${snapshotsCreated} historical snapshots.` });
+      toast({
+        title: snapshotsCreated ? 'Historical Estimates Saved' : 'No Complete Historical Prices',
+        description: `${snapshotsCreated} estimates saved from current holdings. ${datesSkipped} dates skipped for incomplete price data.`,
+      });
       setHistoryRevision(revision => revision + 1);
 
     } catch (e) {
@@ -284,7 +260,7 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
 
   const linkedGoal = plans.find(p => {
     if (p.planType === 'savings' || p.planType === 'college' || p.planType === 'house') {
-      return (p as any).details.linkedPortfolioId === plan.id;
+      return p.details.linkedPortfolioIds?.includes(plan.id) || (p.details as { linkedPortfolioId?: string }).linkedPortfolioId === plan.id;
     }
     return false;
   });
@@ -397,7 +373,7 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
               <div className="flex flex-wrap gap-2 justify-between items-end border-b border-white/10 pb-2">
                 <h3 className="text-xs font-display uppercase tracking-widest text-muted-foreground">Current Asset Holdings</h3>
                 <div className="flex flex-wrap gap-2">
-                  <Button variant="outline" size="sm" onClick={refreshPrices} disabled={isDemoMode || isRefreshing} className="flex items-center gap-1 text-xs border-deco-gold/40 text-deco-gold hover:bg-deco-gold/10 font-display uppercase tracking-wider">
+                  <Button variant="outline" size="sm" onClick={refreshPrices} disabled={isDemoMode || isRefreshing || !equitySymbols(plan.details).length} className="flex items-center gap-1 text-xs border-deco-gold/40 text-deco-gold hover:bg-deco-gold/10 font-display uppercase tracking-wider">
                     <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} /> Refresh Live Prices
                   </Button>
                   <Button variant="outline" size="sm" onClick={addAsset} className="flex items-center gap-1 text-xs border-white/20 text-white hover:bg-white/10 font-display uppercase tracking-wider">
@@ -405,6 +381,7 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
                   </Button>
                 </div>
               </div>
+              {quoteStatus && <p role="status" className="text-xs text-deco-gold">{quoteStatus}</p>}
               <p className="text-xs text-muted-foreground">Break out your current equity and cash. If you input assets here, they override the manual flat inputs below.</p>
               <div className="bg-slate-900/80 border border-white/10 rounded-sm p-3 mt-2">
                 <p className="text-xs text-muted-foreground">

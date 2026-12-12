@@ -6,18 +6,12 @@ import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Responsi
 import { collection, query, orderBy, getDocs } from '@/lib/firebase/firestore';
 import { db } from '@/lib/firebase/firestore';
 import { useFinanceScope } from '@/contexts/FinanceScope';
-import { portfolioTotal } from '@/lib/portfolioValue';
+import { portfolioHistorySeries, type PortfolioHistoryPoint } from '@/lib/portfolioMarketData';
 import type { RebalanceDetails } from '@/types/chart';
 
 interface HistoryTrackerProps {
   planId: string;
   revision?: number;
-}
-
-interface HistoryPoint {
-  date: string;
-  'Actual Value': number;
-  'Target Value': number;
 }
 
 export function HistoryTracker({ planId, revision = 0 }: HistoryTrackerProps) {
@@ -26,7 +20,7 @@ export function HistoryTracker({ planId, revision = 0 }: HistoryTrackerProps) {
   const [result, setResult] = useState<{
     scope: typeof scope;
     planId: string;
-    data: HistoryPoint[];
+    data: PortfolioHistoryPoint[];
     error: boolean;
   } | null>(null);
   const current = result?.scope === scope && result.planId === planId ? result : null;
@@ -42,17 +36,11 @@ export function HistoryTracker({ planId, revision = 0 }: HistoryTrackerProps) {
         const q = query(historyRef, orderBy('timestamp', 'asc'));
         const snapshot = await getDocs(q);
         if (cancelled || !isCurrentScope()) return;
-        const data = snapshot.docs.flatMap(doc => {
-          const details = doc.data().details as RebalanceDetails | undefined;
-          if (!details || Object.keys(details).length === 0) return [];
-          const value = portfolioTotal(details);
-          if (!Number.isFinite(value)) return [];
-          return [{
-            date: doc.id,
-            'Actual Value': value,
-            'Target Value': value,
-          }];
-        });
+        const data = portfolioHistorySeries(snapshot.docs.map(doc => ({
+          id: doc.id,
+          details: doc.data().details as RebalanceDetails | undefined,
+          historySource: doc.data().historySource,
+        })));
         setResult({ scope, planId, data, error: false });
       } catch (error) {
         if (cancelled || !isCurrentScope()) return;
@@ -79,12 +67,12 @@ export function HistoryTracker({ planId, revision = 0 }: HistoryTrackerProps) {
   }
 
   const data = current?.data ?? [];
-  if (data.length < 2) {
+  if (!data.length) {
     return (
       <Card className="bg-card/60 backdrop-blur-md border border-deco-gold/20 p-6">
         <h3 className="text-xs font-display uppercase tracking-widest text-deco-gold mb-1">Portfolio History & Performance Tracking</h3>
         <p className="text-xs text-muted-foreground">
-          {current?.error ? 'Could not load your portfolio history.' : 'Save at least two snapshots to see portfolio history.'}
+          {current?.error ? 'Could not load your portfolio history.' : 'Save a snapshot or reconstruct an estimate to start your portfolio history.'}
         </p>
       </Card>
     );
@@ -103,11 +91,14 @@ export function HistoryTracker({ planId, revision = 0 }: HistoryTrackerProps) {
       <CardHeader className="flex flex-col sm:flex-row justify-between sm:items-center gap-2 border-b border-white/10 pb-4">
         <div>
           <CardTitle className="text-xl font-display font-semibold uppercase tracking-widest text-deco-gold">
-            Historical Performance & Value Trajectory
+            Portfolio Value History
           </CardTitle>
         </div>
       </CardHeader>
       <CardContent className="pt-6">
+        {data.some(point => point.reconstructed !== undefined) && (
+          <p className="mb-3 text-sm text-muted-foreground">Reconstructed estimates apply historical prices to today’s holdings and cash.</p>
+        )}
         <div className="h-[400px] w-full">
           <ResponsiveContainer width="100%" height="100%">
             <LineChart
@@ -139,22 +130,15 @@ export function HistoryTracker({ planId, revision = 0 }: HistoryTrackerProps) {
                 height={36}
                 wrapperStyle={{ color: '#FFFFFF' }}
               />
-              <Line 
-                type="monotone" 
-                dataKey="Actual Value" 
-                stroke="#C5A059" 
-                strokeWidth={3} 
-                dot={{ r: 4, fill: '#C5A059' }}
-                activeDot={{ r: 7 }}
-              />
-              <Line 
-                type="monotone" 
-                dataKey="Target Value" 
-                stroke="#38BDF8" 
-                strokeWidth={2} 
-                strokeDasharray="5 5"
-                dot={false}
-              />
+              {data.some(point => point.observed !== undefined) && (
+                <Line dataKey="observed" name="Observed snapshot" stroke="#C5A059" strokeWidth={3} connectNulls dot={{ r: 4 }} />
+              )}
+              {data.some(point => point.reconstructed !== undefined) && (
+                <Line dataKey="reconstructed" name="Reconstructed estimate" stroke="#38BDF8" strokeWidth={2} strokeDasharray="5 5" connectNulls dot={{ r: 4 }} />
+              )}
+              {data.some(point => point.unspecified !== undefined) && (
+                <Line dataKey="unspecified" name="Snapshot · source unspecified" stroke="#a78bfa" strokeWidth={2} connectNulls dot={{ r: 4 }} />
+              )}
             </LineChart>
           </ResponsiveContainer>
         </div>

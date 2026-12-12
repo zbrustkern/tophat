@@ -46,10 +46,12 @@ const defaultPlan: IncomePlan = {
 
 export default function IncomePlanner({ 
   planId, 
-  initialBalance, 
+  initialJob,
+  initialBalance,
   initialReturnRate 
 }: { 
   planId: string | null;
+  initialJob?: IncomePlan;
   initialBalance?: number;
   initialReturnRate?: number;
 }) {
@@ -61,6 +63,7 @@ export default function IncomePlanner({
       const existing = plans.find(p => p.id === planId);
       if (existing && existing.planType === 'income') return existing as IncomePlan;
     }
+    if (initialJob) return initialJob;
     if (initialBalance !== undefined || initialReturnRate !== undefined) {
       return {
         ...defaultPlan,
@@ -195,6 +198,7 @@ export default function IncomePlanner({
           </CardHeader>
           <CardContent>
           <fieldset disabled={loading} className="pt-6 space-y-6">
+            {initialJob && <p className="text-sm text-teal-200">Starting with your household estimate. Enter the pay and balance for this job alone. Save, then choose which jobs replace the estimate on your dashboard.</p>}
             <PlanNameField value={plan.planName} onChange={handleChange} />
             
             <div className="mb-6 p-4 bg-slate-900/80 rounded-sm border border-deco-gold/30 shadow-sm flex items-center justify-between">

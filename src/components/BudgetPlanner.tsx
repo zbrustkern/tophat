@@ -1,437 +1,161 @@
-"use client"
+'use client';
 
-import { useState } from "react";
+import { useState } from 'react';
 import { usePlanDraft } from '@/hooks/usePlanDraft';
 import { useAuth } from '@/contexts/AuthContext';
-import { usePlans } from "@/contexts/PlansContext";
-import { useSettings } from "@/contexts/SettingsContext";
-import { BudgetPlan, BudgetLineItem } from '@/types/chart';
+import { usePlans } from '@/contexts/PlansContext';
+import { useSettings } from '@/contexts/SettingsContext';
+import type { BudgetPlan, BudgetLineItem } from '@/types/chart';
 import { usePlanManagement } from '@/hooks/usePlanManagement';
 import { useBudgetCalculations } from '@/hooks/useBudgetCalculations';
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { PlanNameField } from "@/components/PlanFormElements";
-import { PlanSelector } from "@/components/PlanSelector";
-import { Switch } from "@/components/ui/switch";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-  CardFooter
-} from "@/components/ui/card";
-import { Plus, Trash2 } from "lucide-react";
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { PlanNameField } from '@/components/PlanFormElements';
+import { PlanSelector } from '@/components/PlanSelector';
+import { Plus, Trash2 } from 'lucide-react';
 
-const BUDGET_CATEGORIES = [
-  { value: "housing", label: "Housing" },
-  { value: "utilities", label: "Utilities" },
-  { value: "childcare", label: "Childcare" },
-  { value: "insurance", label: "Insurance" },
-  { value: "groceries", label: "Groceries (Wallet)" },
-  { value: "gas", label: "Gas (Wallet)" },
-  { value: "dining", label: "Dining (Wallet)" },
-  { value: "travel", label: "Travel (Wallet)" },
-  { value: "wholesale", label: "Wholesale (Wallet)" },
-  { value: "other", label: "Other" }
-];
-
-const generateId = () => Math.random().toString(36).substr(2, 9);
-
+const categories = ['housing', 'utilities', 'childcare', 'insurance', 'groceries', 'gas', 'dining', 'travel', 'wholesale', 'other'];
+const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 0, maximumFractionDigits: 2 });
+const panel = 'min-w-0 rounded-sm border border-deco-gold/25 bg-card p-4 sm:p-5';
+const selectStyle = 'h-10 w-full rounded-sm border border-white/20 bg-slate-950 px-2 text-sm';
 const defaultPlan: BudgetPlan = {
-  id: 'new',
-  planName: 'Household Budget',
-  planType: 'budget',
-  lastUpdated: new Date(),
-  details: {
-    useGlobalSettings: false,
-    monthlyTakeHome: 0,
-    includeHousing: false,
-    lineItems: []
-  }
+  id: 'new', planName: 'Household Budget', planType: 'budget', lastUpdated: new Date(),
+  details: { useGlobalSettings: false, includeHousing: false, lineItems: [] }
 };
 
-export default function BudgetPlanner({ planId }: { planId?: string | null }) {
+export default function BudgetPlanner({ planId, initialBudget }: { planId?: string | null; initialBudget?: BudgetPlan }) {
   const { user } = useAuth();
   const { plans, isDemoMode } = usePlans();
   const { settings } = useSettings();
-  
   const { plan, setPlan, isDraftDirty, completeSave, navigate } = usePlanDraft<BudgetPlan>(() => {
-    if (planId) {
-      const existing = plans.find(p => p.id === planId);
-      if (existing?.planType === 'budget') return existing;
-    }
+    const existing = plans.find(p => p.id === planId && p.planType === 'budget');
+    if (existing?.planType === 'budget') return existing;
+    if ((!planId || planId === 'new') && initialBudget) return { ...initialBudget, id: 'new' };
     return defaultPlan;
   }, planId);
-
   const { loading, error, savePlan } = usePlanManagement<BudgetPlan>();
+  const [view, setView] = useState('All');
   const { calculateBudgetData } = useBudgetCalculations();
-  const [activePayorView, setActivePayorView] = useState<string>('All');
+  const data = calculateBudgetData(plan, settings, plans, view);
+  const { waterfall } = data;
+  const items = plan.details.lineItems ?? [];
+  const estimate = items.find(row => row.id === 'monthly-estimate');
+  const localMode = plan.details.useGlobalSettings === false;
+  const canSave = !!user && !isDemoMode;
+  const stored = plans.find((p): p is BudgetPlan => p.id === planId && p.planType === 'budget');
+  const clearedStoredPay = localMode && plan.details.monthlyTakeHome === undefined && stored?.details.monthlyTakeHome !== undefined;
+  const hasInvalid = items.some(row => !Number.isFinite(row.monthlyAmount) || row.monthlyAmount < 0) ||
+    (data.manual && plan.details.monthlyTakeHome !== undefined && (!Number.isFinite(plan.details.monthlyTakeHome) || plan.details.monthlyTakeHome < 0));
+  function patch(details: Partial<BudgetPlan['details']>) {
+    setPlan(p => ({ ...p, details: { ...p.details, ...details } }));
+  }
+  function update(id: string, change: Partial<BudgetLineItem>) {
+    patch({ lineItems: items.map(item => item.id === id ? { ...item, ...change } : item) });
+  }
+  function remove(id: string) { patch({ lineItems: items.filter(item => item.id !== id) }); }
+  function add() {
+    patch({ lineItems: [...items, { id: globalThis.crypto.randomUUID?.() ?? Math.random().toString(36).slice(2), payorId: view === 'All' ? 'Joint' : view, bill: '', category: '', company: '', monthlyAmount: 0 }] });
+  }
+  async function save() {
+    if (!canSave || hasInvalid || clearedStoredPay) return;
+    try { completeSave(plan, await savePlan(plan)); }
+    catch { /* The save hook exposes an inline error while preserving the editable draft. */ }
+  }
+  const monthly = (annual: number) => dollars.format(annual / 12);
+  const balance = data.incomeKnown && !hasInvalid ? monthly(waterfall.netCashFlow) : '—';
 
-  const handleNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setPlan(prev => ({ ...prev, planName: e.target.value }));
-  };
-
-  const handleGlobalToggleChange = (checked: boolean) => {
-    setPlan(prev => ({
-      ...prev,
-      details: { ...prev.details, useGlobalSettings: checked, monthlyTakeHome: prev.details.monthlyTakeHome ?? 0 }
-    }));
-  };
-
-  const addLineItem = () => {
-    setPlan(prev => ({
-      ...prev,
-      details: {
-        ...prev.details,
-        lineItems: [
-          ...prev.details.lineItems,
-          { id: generateId(), payorId: settings?.payors?.[0] || 'Joint', bill: '', company: '', category: '', monthlyAmount: 0 }
-        ]
-      }
-    }));
-  };
-
-  const updateLineItem = (id: string, field: keyof BudgetLineItem, value: string | number) => {
-    setPlan(prev => ({
-      ...prev,
-      details: {
-        ...prev.details,
-        lineItems: prev.details.lineItems.map(item => 
-          item.id === id ? { ...item, [field]: value } : item
-        )
-      }
-    }));
-  };
-
-  const removeLineItem = (id: string) => {
-    setPlan(prev => ({
-      ...prev,
-      details: {
-        ...prev.details,
-        lineItems: prev.details.lineItems.filter(item => item.id !== id)
-      }
-    }));
-  };
-
-  const handleSave = async () => {
-    if (!user) {
-      alert("Please sign in to save your budget");
-      return;
-    }
-    try {
-      const savedPlan = await savePlan(plan);
-      completeSave(plan, savedPlan);
-    } catch (error) {
-      console.error("Error saving budget:", error);
-    }
-  };
-
-  // Perform calculations
-  const payors = settings?.payors || ['Joint'];
-  const data = calculateBudgetData(plan, settings, plans, activePayorView);
-
-  return (
-    <div className="space-y-6">
-      <PlanSelector planType="budget" currentPlanId={planId || null} basePath="/budget" />
-      {error && <p role="alert" className="text-rose-400 text-sm">{error}</p>}
-      <div className="flex flex-col gap-6">
-      {/* Waterfall Summary Graphic */}
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-2 border-b border-white/10 pb-3">
-          <h3 className="text-sm font-display font-semibold uppercase tracking-widest text-deco-gold">Monthly Cash Flow Waterfall</h3>
-          <div className="flex items-center gap-2">
-            <Label className="text-xs font-display uppercase tracking-widest text-muted-foreground whitespace-nowrap">View Cash Flow By:</Label>
-            <select
-              value={activePayorView}
-              onChange={(e) => setActivePayorView(e.target.value)}
-              className="h-8 rounded-sm border border-white/20 bg-slate-950 text-white px-2 py-1 text-xs focus:outline-none focus:border-deco-gold"
-            >
-              <option value="All">Household / All</option>
-              {payors.map(p => (
-                <option key={p} value={p}>{p} Only</option>
-              ))}
-            </select>
-          </div>
+  return <main className="mx-auto max-w-6xl space-y-4 pb-8">
+    <PlanSelector planType="budget" currentPlanId={planId ?? null} basePath="/budget" />
+    <header className="border-b border-deco-gold/30 pb-4">
+      <h1 className="font-display text-3xl font-semibold text-deco-gold">Monthly Budget</h1>
+      <p className="mt-1 text-sm text-muted-foreground">Enter take-home pay and recurring bills to see how much you have left each month.</p>
+    </header>
+    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,.8fr)]">
+      <section className={panel}>
+        <h2 className="mb-3 font-display text-xl">Take-home pay</h2>
+        {localMode && <div className="mb-3 grid gap-1.5">
+          <Label htmlFor="monthly-pay">Monthly take-home pay after payroll deductions ($)</Label>
+          <Input id="monthly-pay" type="number" min="0" step="0.01" placeholder="0.00" value={plan.details.monthlyTakeHome ?? ''}
+            onChange={e => patch({ monthlyTakeHome: e.target.value === '' ? undefined : e.target.valueAsNumber })} />
+        </div>}
+        <label className="inline-flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={!localMode} onChange={e => patch({ useGlobalSettings: e.target.checked })} />Use household income
+        </label>
+        <p className="mt-2 text-xs text-muted-foreground">{data.incomeSource}</p>
+        <hr className="my-5 border-white/10" />
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-display text-xl">Monthly bills</h2>
+          <Button variant="outline" size="sm" onClick={add}><Plus className="mr-1 h-4 w-4" />Add expense</Button>
         </div>
-
-        <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
-          {/* Gross */}
-          <div className="bg-slate-900/90 border border-white/10 rounded-sm p-3 flex flex-col justify-center items-center text-center">
-            <div className="text-[10px] text-muted-foreground font-display uppercase tracking-widest mb-1">Gross Income</div>
-            <div className="text-sm font-bold font-mono text-white">${Math.round(data.waterfall.grossIncome / 12).toLocaleString()}</div>
+        {!items.length && <p className="text-sm text-muted-foreground">Add a bill with its name and monthly amount.</p>}
+        {items.map((item, index) => <div key={item.id} className="space-y-2 border-b border-white/10 py-3">
+          <div className="grid grid-cols-[minmax(0,1fr)_minmax(80px,.6fr)_auto] items-end gap-2">
+            <label className="min-w-0 text-xs">Bill / expense
+              <Input aria-label={`Bill ${index + 1} name`} className="mt-1" value={item.bill ?? ''} placeholder="e.g. Groceries"
+                onChange={e => update(item.id, { bill: e.target.value })} /></label>
+            <label className="min-w-0 text-xs">Amount ($/mo)
+              <Input aria-label={`Bill ${index + 1} monthly amount`} className="mt-1" type="number" min="0" step=".01"
+                value={item.monthlyAmount || ''} placeholder="0.00" onChange={e => update(item.id, { monthlyAmount: Number(e.target.value) })} /></label>
+            <Button variant="ghost" size="icon" aria-label={`Remove ${item.bill || 'bill ' + (index + 1)}`} onClick={() => remove(item.id)}>
+              <Trash2 className="h-4 w-4" /></Button>
           </div>
-
-          {/* Pre-tax */}
-          <div className="bg-slate-900/90 border border-amber-500/30 rounded-sm p-3 flex flex-col justify-center items-center text-center">
-            <div className="text-[10px] text-amber-400 font-display uppercase tracking-widest mb-1">Pre-Tax Savings</div>
-            <div className="text-sm font-bold font-mono text-amber-300">-${Math.round(data.waterfall.preTaxSavings / 12).toLocaleString()}</div>
-          </div>
-
-          {/* Taxes */}
-          <div className="bg-slate-900/90 border border-rose-500/30 rounded-sm p-3 flex flex-col justify-center items-center text-center">
-            <div className="text-[10px] text-rose-400 font-display uppercase tracking-widest mb-1">Taxes</div>
-            <div className="text-sm font-bold font-mono text-rose-300">-${Math.round(data.waterfall.taxes / 12).toLocaleString()}</div>
-          </div>
-
-          {/* Post-tax Savings */}
-          <div className="bg-slate-900/90 border border-sky-500/30 rounded-sm p-3 flex flex-col justify-center items-center text-center">
-            <div className="text-[10px] text-sky-400 font-display uppercase tracking-widest mb-1">Post-Tax Savings</div>
-            <div className="text-sm font-bold font-mono text-sky-300">-${Math.round(data.waterfall.postTaxSavings / 12).toLocaleString()}</div>
-          </div>
-
-          {/* Take Home */}
-          <div className="bg-slate-900/90 border border-emerald-500/30 rounded-sm p-3 flex flex-col justify-center items-center text-center">
-            <div className="text-[10px] text-emerald-400 font-display uppercase tracking-widest mb-1">Take Home</div>
-            <div className="text-sm font-bold font-mono text-emerald-300">${Math.round(data.waterfall.takeHome / 12).toLocaleString()}</div>
-          </div>
-
-          {/* Core Budget */}
-          <div className="bg-slate-900/90 border border-amber-500/30 rounded-sm p-3 flex flex-col justify-center items-center text-center">
-            <div className="text-[10px] text-amber-400 font-display uppercase tracking-widest mb-1">Core Budget</div>
-            <div className="text-sm font-bold font-mono text-amber-300">-${Math.round(data.waterfall.annualCoreBudget / 12).toLocaleString()}</div>
-          </div>
-
-          {/* Net */}
-          <div className={`border rounded-sm p-3 flex flex-col justify-center items-center text-center ${
-            data.waterfall.netCashFlow >= 0 
-              ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-400' 
-              : 'bg-rose-950/60 border-rose-500/40 text-rose-400'
-          }`}>
-            <div className="text-[10px] font-display uppercase tracking-widest mb-1">Net Cash Flow</div>
-            <div className="text-sm font-bold font-mono">${Math.round(data.waterfall.netCashFlow / 12).toLocaleString()}</div>
-          </div>
+          {item === estimate && <p className="text-xs text-muted-foreground">Itemized bills replace this estimate dollar for dollar.
+            Remaining estimate {dollars.format(data.estimateRemainder)}. Remove the estimate to use itemized bills only.</p>}
+          <details className="text-xs text-muted-foreground">
+            <summary className="cursor-pointer py-1">{item.payorId || 'Joint'} · Bill details</summary>
+            <div className="mt-2 grid gap-2 sm:grid-cols-3">
+              <label>Who pays?<select className={selectStyle} value={item.payorId || 'Joint'}
+                onChange={e => update(item.id, { payorId: e.target.value })}>{data.payors.map(p => <option key={p}>{p}</option>)}</select></label>
+              <label>Category<select className={selectStyle} value={item.category ?? ''} onChange={e => update(item.id, { category: e.target.value })}>
+                <option value="">Unassigned</option>{item.category && !categories.includes(item.category) && <option>{item.category}</option>}
+                {categories.map(cat => <option key={cat} value={cat}>{cat[0].toUpperCase() + cat.slice(1)}</option>)}</select></label>
+              <label>Company<Input value={item.company ?? ''} onChange={e => update(item.id, { company: e.target.value })} /></label>
+            </div>
+          </details>
+        </div>)}
+        {(data.hasHome || plan.details.includeHousing) && <label className="mt-4 flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={data.includeHousing} onChange={e => patch({ includeHousing: e.target.checked })} />Include selected home costs</label>}
+        {data.injectedLineItems.map(row => <p key={row.id} className="mt-2 text-xs text-muted-foreground">
+          {row.company} · Linked housing {dollars.format(row.monthlyAmount)}/mo in this view</p>)}
+      </section>
+      <section className={panel} aria-label="Monthly result">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-display text-xl">Monthly result</h2>
+          <select aria-label="Cash flow view" value={view} onChange={e => setView(e.target.value)} className="rounded-sm border px-2 py-1 text-xs">
+            <option value="All">Household / All</option>{data.payors.map(p => <option key={p} value={p}>{p} only</option>)}</select>
         </div>
-      </div>
-
-      {/* Float Maximization & Liquidity Buffer Card */}
-      {data.floatMetrics && (
-        <Card className="border-deco-gold/30 bg-card/60 backdrop-blur-md">
-          <CardHeader className="pb-2">
-            <div className="flex items-center justify-between">
-              <div>
-                <CardTitle className="text-lg font-display uppercase tracking-widest text-deco-gold">
-                  Float Maximization & Cash Buffer
-                </CardTitle>
-                <CardDescription className="text-xs text-muted-foreground mt-0.5">
-                  Optimize credit card 30-day interest-free grace periods by holding operating cash in a High-Yield Savings Account (HYSA).
-                </CardDescription>
-              </div>
-              <Button 
-                variant="outline" 
-                size="sm"
-                onClick={() => navigate('/wallet')}
-                className="text-xs border-deco-gold/40 text-deco-gold hover:bg-deco-gold/10"
-              >
-                Configure Wallet ↗
-              </Button>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
-              <div className="p-3 rounded-sm bg-white/5 border border-white/10">
-                <span className="text-xs text-muted-foreground uppercase font-display tracking-wider block">Card-Eligible Monthly Spend</span>
-                <span className="text-xl font-bold text-foreground">${Math.round(data.floatMetrics.eligibleFloatMonthlySpend).toLocaleString()}/mo</span>
-              </div>
-              <div className="p-3 rounded-sm bg-white/5 border border-white/10">
-                <span className="text-xs text-muted-foreground uppercase font-display tracking-wider block">30-Day Retained HYSA Buffer</span>
-                <span className="text-xl font-bold text-deco-gold">${Math.round(data.floatMetrics.retainedFloatBuffer).toLocaleString()}</span>
-              </div>
-              <div className="p-3 rounded-sm bg-white/5 border border-white/10">
-                <span className="text-xs text-muted-foreground uppercase font-display tracking-wider block">Annual Passive Yield (5% HYSA)</span>
-                <span className="text-xl font-bold text-emerald-400">+${Math.round(data.floatMetrics.annualFloatYield).toLocaleString()}/yr</span>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {/* The Main Budget Grid */}
-      <Card className="bg-card/60 backdrop-blur-md border border-deco-gold/20 shadow-2xl rounded-sm">
-        <CardHeader className="flex flex-row justify-between items-center border-b border-white/10 pb-4">
-          <div>
-            <CardTitle className="text-2xl font-display font-semibold uppercase tracking-widest text-deco-gold">Monthly Budget</CardTitle>
-            <CardDescription className="text-muted-foreground font-light text-xs">Track your fixed and variable monthly expenses.</CardDescription>
-          </div>
-        </CardHeader>
-        <CardContent className="pt-6 space-y-6">
-          <PlanNameField value={plan.planName} onChange={handleNameChange} />
-          
-          <div className="p-4 bg-slate-900/90 rounded-sm border border-deco-gold/30 flex items-center justify-between">
-            <div>
-              <Label className="text-xs font-display uppercase tracking-widest text-deco-gold">Use household income</Label>
-              <p className="text-xs text-muted-foreground">Use selected Income plans or the baseline income list in Settings.</p>
-            </div>
-            <Switch 
-              checked={plan.details.useGlobalSettings !== false} 
-              onCheckedChange={handleGlobalToggleChange} 
-            />
-          </div>
-
-          {plan.details.useGlobalSettings === false && (
-            <label className="block text-sm">Monthly take-home pay after payroll deductions ($)
-              <Input type="number" min="0" step="0.01" value={plan.details.monthlyTakeHome ?? ''}
-                placeholder="Using linked income until you enter an amount"
-                onChange={e => setPlan({ ...plan, details: { ...plan.details, monthlyTakeHome: Number(e.target.value) } })} />
-            </label>
-          )}
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={!!data.includeHousing}
-              onChange={e => setPlan({ ...plan, details: { ...plan.details, includeHousing: e.target.checked } })} />
-            Include the selected home’s mortgage, taxes, insurance and maintenance
-          </label>
-          {data.issues.map(issue => <p key={issue} className="text-amber-300 text-sm">{issue}</p>)}
-
-          <div className="space-y-3 mt-4">
-            {/* Header Row (Hidden on mobile) */}
-            <div className="hidden md:grid grid-cols-[110px_1fr_1fr_140px_130px_40px] gap-3 px-2 pb-2 text-xs font-display uppercase tracking-widest text-muted-foreground border-b border-white/10">
-              <div>Who Pays?</div>
-              <div>Bill / Expense</div>
-              <div>Company (Optional)</div>
-              <div>Category</div>
-              <div>Monthly Amount</div>
-              <div className="w-10"></div>
-            </div>
-
-            {/* Line Items */}
-            {plan.details.lineItems.map((item) => {
-              const isExcluded = activePayorView !== 'All' && item.payorId !== activePayorView;
-              return (
-              <div key={item.id} className={`grid grid-cols-1 md:grid-cols-[110px_1fr_1fr_140px_130px_40px] gap-3 p-3 md:p-0 md:bg-transparent bg-slate-900/80 border md:border-0 border-white/10 rounded-sm items-center transition-opacity duration-300 ${isExcluded ? 'opacity-40 grayscale' : ''}`}>
-                
-                {/* Payor */}
-                <div className="flex flex-col md:block">
-                  <span className="md:hidden text-[10px] font-display uppercase tracking-widest text-muted-foreground mb-1">Who Pays?</span>
-                  <select
-                    value={item.payorId}
-                    onChange={(e) => updateLineItem(item.id, 'payorId', e.target.value)}
-                    className="h-10 w-full rounded-sm border border-white/20 bg-slate-950 text-white px-2 py-2 text-xs font-sans focus:border-deco-gold"
-                  >
-                    {payors.map(p => (
-                      <option key={p} value={p}>{p}</option>
-                    ))}
-                    {!payors.includes(item.payorId) && <option value={item.payorId}>{item.payorId}</option>}
-                  </select>
-                </div>
-
-                {/* Bill */}
-                <div className="flex flex-col md:block">
-                  <span className="md:hidden text-[10px] font-display uppercase tracking-widest text-muted-foreground mb-1">Bill / Expense</span>
-                  <Input 
-                    value={item.bill} 
-                    onChange={(e) => updateLineItem(item.id, 'bill', e.target.value)} 
-                    placeholder="e.g. Mortgage" 
-                    className="bg-slate-950 border-white/20 text-white font-sans text-xs focus:border-deco-gold"
-                  />
-                </div>
-
-                {/* Company */}
-                <div className="flex flex-col md:block">
-                  <span className="md:hidden text-[10px] font-display uppercase tracking-widest text-muted-foreground mb-1">Company</span>
-                  <Input 
-                    value={item.company} 
-                    onChange={(e) => updateLineItem(item.id, 'company', e.target.value)} 
-                    placeholder="e.g. Chase" 
-                    className="bg-slate-950 border-white/20 text-white font-sans text-xs focus:border-deco-gold"
-                  />
-                </div>
-
-                {/* Category */}
-                <div className="flex flex-col md:block">
-                  <span className="md:hidden text-[10px] font-display uppercase tracking-widest text-muted-foreground mb-1">Category</span>
-                  <select
-                    value={item.category}
-                    onChange={(e) => updateLineItem(item.id, 'category', e.target.value)}
-                    className="h-10 w-full rounded-sm border border-white/20 bg-slate-950 text-white px-2 py-2 text-xs font-sans focus:border-deco-gold"
-                  >
-                    <option value="" disabled>Select Category...</option>
-                    {BUDGET_CATEGORIES.map(cat => (
-                      <option key={cat.value} value={cat.value}>{cat.label}</option>
-                    ))}
-                  </select>
-                </div>
-
-                {/* Amount */}
-                <div className="flex flex-col md:block">
-                  <span className="md:hidden text-[10px] font-display uppercase tracking-widest text-muted-foreground mb-1">Monthly Amount ($)</span>
-                  <Input 
-                    type="number"
-                    value={item.monthlyAmount || ''} 
-                    onChange={(e) => updateLineItem(item.id, 'monthlyAmount', Number(e.target.value))} 
-                    placeholder="0" 
-                    className="bg-slate-950 border-white/20 text-white font-mono text-xs focus:border-deco-gold"
-                  />
-                </div>
-
-                {/* Remove */}
-                <div className="flex justify-end md:block mt-2 md:mt-0">
-                  <Button 
-                    variant="ghost" 
-                    size="icon" 
-                    onClick={() => removeLineItem(item.id)}
-                    className="text-rose-400 hover:text-rose-300 hover:bg-rose-500/10"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </div>
-              </div>
-            )})}
-
-            {/* Auto-Injected Line Items */}
-            {data.injectedLineItems && data.injectedLineItems.length > 0 && (
-              <>
-                <div className="my-6 border-t border-white/10" />
-                <h4 className="text-xs font-display uppercase tracking-widest text-deco-gold mb-2 px-2">Auto-Synced from Active Plans</h4>
-                {data.injectedLineItems.map((item) => {
-                  const isExcluded = activePayorView !== 'All' && item.payorId !== activePayorView;
-                  if (isExcluded) return null;
-                  
-                  return (
-                    <div key={item.id} className="grid grid-cols-1 md:grid-cols-[110px_1fr_1fr_140px_130px_40px] gap-3 p-3 md:p-0 md:bg-transparent bg-slate-900/50 border md:border-0 border-white/10 rounded-sm items-center opacity-70 cursor-not-allowed">
-                      <div className="flex flex-col md:block">
-                        <span className="md:hidden text-[10px] font-display uppercase tracking-widest text-muted-foreground mb-1">Who Pays?</span>
-                        <Input value={item.payorId} disabled className="bg-slate-900 border-white/10 text-muted-foreground text-xs" />
-                      </div>
-                      <div className="flex flex-col md:block">
-                        <span className="md:hidden text-[10px] font-display uppercase tracking-widest text-muted-foreground mb-1">Bill / Expense</span>
-                        <Input value={item.bill} disabled className="bg-slate-900 border-white/10 text-muted-foreground text-xs" />
-                      </div>
-                      <div className="flex flex-col md:block">
-                        <span className="md:hidden text-[10px] font-display uppercase tracking-widest text-muted-foreground mb-1">Company</span>
-                        <Input value="Auto-Linked" disabled className="bg-slate-900 border-white/10 text-muted-foreground italic text-xs" />
-                      </div>
-                      <div className="flex flex-col md:block">
-                        <span className="md:hidden text-[10px] font-display uppercase tracking-widest text-muted-foreground mb-1">Category</span>
-                        <Input value={item.category} disabled className="bg-slate-900 border-white/10 text-muted-foreground text-xs" />
-                      </div>
-                      <div className="flex flex-col md:block">
-                        <span className="md:hidden text-[10px] font-display uppercase tracking-widest text-muted-foreground mb-1">Monthly Amount ($)</span>
-                        <Input value={Math.round(item.monthlyAmount)} disabled className="bg-slate-900 border-white/10 text-white font-mono text-xs" />
-                      </div>
-                      <div className="w-10"></div>
-                    </div>
-                  );
-                })}
-              </>
-            )}
-          </div>
-
-          <Button onClick={addLineItem} className="w-full mt-4 border border-dashed border-white/20 bg-slate-900/60 hover:bg-slate-900 text-deco-gold font-display uppercase tracking-widest text-xs">
-            <Plus className="mr-2 h-4 w-4" /> Add Expense
-          </Button>
-
-        </CardContent>
-        <CardFooter className="bg-slate-950/80 border-t border-white/10 py-4 flex-wrap gap-2 justify-between">
-          <span className="text-xs font-display uppercase tracking-widest text-muted-foreground">
-            {isDraftDirty ? "Unsaved changes" : "All changes saved"}
-          </span>
-          <Button onClick={handleSave} disabled={loading || isDemoMode || !isDraftDirty} className="bg-deco-gold hover:bg-deco-brass text-slate-950 font-display uppercase tracking-widest text-xs font-semibold">
-            {loading ? "Saving..." : "Save Budget"}
-          </Button>
-        </CardFooter>
-      </Card>
-      </div>
+        <p className="mt-5 text-sm">{waterfall.netCashFlow < 0 && data.incomeKnown ? 'Monthly shortfall' : 'Left after bills'}</p>
+        <output aria-label="Monthly balance" className={`block break-words py-1 font-display text-4xl font-semibold ${waterfall.netCashFlow < 0 && data.incomeKnown ? 'text-rose-300' : 'text-deco-gold'}`}>{balance}</output>
+        <dl className="mt-3 space-y-2 border-y border-white/10 py-3 text-sm">
+          <div className="flex justify-between"><dt>Take-home pay</dt><dd>{data.incomeKnown ? monthly(waterfall.takeHome) : 'Unavailable'}</dd></div>
+          <div className="flex justify-between"><dt>Monthly bills</dt><dd>{monthly(waterfall.annualCoreBudget)}</dd></div>
+        </dl>
+        {view !== 'All' && view !== 'Joint' && <p className="mt-3 text-xs text-muted-foreground">This view includes an equal share of joint bills.</p>}
+        {data.issues.map(issue => <p key={issue} className="mt-3 text-sm text-amber-300">{issue}</p>)}
+        {!data.manual && data.incomeKnown && <details className="mt-4 text-sm"><summary className="cursor-pointer text-deco-gold">Modeled payroll details</summary>
+          <dl className="mt-2 grid grid-cols-2 gap-2 text-xs">
+            <dt>Gross pay</dt><dd>{monthly(waterfall.grossIncome)}</dd>
+            <dt>Estimated taxes</dt><dd>{monthly(waterfall.taxes)}</dd>
+            <dt>Pre-tax saving</dt><dd>{monthly(waterfall.preTaxSavings)}</dd>
+            <dt>Post-tax saving</dt><dd>{monthly(waterfall.postTaxSavings)}</dd>
+          </dl></details>}
+      </section>
     </div>
-  );
+    <section className={panel}>
+      <PlanNameField value={plan.planName} onChange={e => setPlan({ ...plan, planName: e.target.value })} />
+      {error && <p role="alert" className="mb-3 text-sm text-rose-300">{error}</p>}
+      {clearedStoredPay && <p role="alert" className="mb-3 text-sm text-amber-300">Enter your replacement take-home pay, including zero, before saving.</p>}
+      {hasInvalid && <p role="alert" className="mb-3 text-sm text-amber-300">Pay and bill amounts must be finite, nonnegative numbers.</p>}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+        <p>{!canSave ? isDemoMode ? 'Demo changes stay in this editor.' : 'Sign in to save this budget.' : isDraftDirty || plan.id === 'new' ? 'Unsaved budget' : 'Saved budget'}</p>
+        {canSave && <Button onClick={save} disabled={loading || hasInvalid || clearedStoredPay || (!isDraftDirty && plan.id !== 'new')}>{loading ? 'Saving…' : 'Save Budget'}</Button>}
+      </div>
+    </section>
+    {data.floatMetrics.eligibleFloatMonthlySpend > 0 && <details className={panel}>
+      <summary className="cursor-pointer font-display text-base">Card spending and cash buffer</summary>
+      <p className="my-3 text-sm text-muted-foreground">If {dollars.format(data.floatMetrics.eligibleFloatMonthlySpend)} of monthly bills can be paid by card and kept in savings for 30 days, a 5% annual yield would earn about {dollars.format(data.floatMetrics.annualFloatYield)} a year.</p>
+      <Button variant="outline" size="sm" onClick={() => navigate('/wallet')}>Open Wallet</Button>
+    </details>}
+  </main>;
 }

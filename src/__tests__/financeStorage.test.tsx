@@ -236,7 +236,7 @@ describe('Finance storage scopes', () => {
 
   it('loads history once for a stable scope and refreshes only when requested', async () => {
     const { rerender } = render(<HistoryTracker planId="saved-portfolio" />, { wrapper: Finances });
-    await screen.findByText(/save at least two snapshots/i);
+    await screen.findByText(/save a snapshot or reconstruct an estimate/i);
     rerender(<HistoryTracker planId="saved-portfolio" />);
     expect(firebase.getDocs).toHaveBeenCalledTimes(1);
     rerender(<HistoryTracker planId="saved-portfolio" revision={1} />);
