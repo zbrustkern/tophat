@@ -1,41 +1,36 @@
-# 🎨 Tophat Financial: Art Deco Brand Identity & Custom Iconography Specs
+# Tophat Financial Art Deco artwork brief
 
-## Brand Aesthetic Overview
-**Theme**: 1920s Art Deco Meets 2020s Modern Luxury (Tuxedo Impression)
-- **Palette**:
-  - Onyx Black: `#0A0A0A` / `rgb(10, 10, 10)`
-  - Metallic Deco Gold: `#D4AF37` / `hsl(40, 47%, 56%)`
-  - Metallic Brass / Antique Gold: `#B38F24`
-  - Charcoal Slate: `#1E293B`
-  - Crisp Pure White (Typography & Accents): `#FFFFFF`
+The [Tophat Financial design system](docs/design-system.md) governs product UI, including [color roles](docs/design-system.md#color-roles), typography, icons, controls and accessibility. This companion brief covers artwork production. Use the canonical palette for all new work.
+
+## Visual direction
+
+Draw on 1920s Art Deco tailoring, symmetrical line work, a gold top hat and restrained architectural detail. The full crest suits large welcome surfaces. Use a simplified silhouette or wordmark at small sizes.
 
 ---
 
-## 🖼️ Gemini Web / Imagen 3 Generation Prompt (Logo & Branding)
+## Illustration prompt
 
-Copy and paste the following prompt into **Gemini / Imagen** to generate high-resolution Tuxedo Deco brand logos:
+Use this prompt for a standalone crest.
 
 ```text
-A sleek, minimalist luxury logo for a high-end financial application named 'Tophat Financial'. 
-Style: 1920s Art Deco combined with modern 2020s luxury line art. 
-Subject: An elegant black silk top hat integrated with subtle geometric golden financial chart lines and a subtle bow-tie/tuxedo accent. 
-Colors: Dark onyx black background (#0A0A0A), brilliant metallic gold (#D4AF37) accents, and crisp white highlights. 
-Geometry: Geometric symmetry, fan pattern background, sharp golden borders, glassmorphic sheen, vector style, ultra-high resolution, 8k quality, centered framing, no text.
+Create a simple, distinctive crest for Tophat Financial.
+Use precise 1920s Art Deco line art. Center a silk top hat with a small bow tie.
+Use the onyx, Deco gold and ivory values from the design system.
+Give the silhouette a stepped fan, crisp symmetrical edges and generous clear space.
+Render as flat vector-style artwork without text or glow.
 ```
 
 ---
 
-## 📐 SVG Custom Iconography Specification
+## Custom artwork
 
-For UI icons, use vector SVG paths adhering to these geometric rules:
-1. **Line Weight**: `strokeWidth={1.5}` or `2` for clean geometric symmetry.
-2. **Stroke Colors**: `stroke="#D4AF37"` (Deco Gold) or `stroke="currentColor"`.
-3. **Corner Join**: `strokeLinecap="square"` and `strokeLinejoin="miter"` to preserve sharp Art Deco angles (avoid rounded joints where possible).
-4. **Glow Effects**: `drop-shadow-[0_0_8px_rgba(212,175,55,0.4)]` for active/selected state.
+Use square caps and mitered joins where they preserve the silhouette. Inherit the stroke through `currentColor` for monochrome SVGs. Follow the [identity rules](docs/design-system.md#identity) for utility icons.
 
 ---
 
-## 📁 Icon Mapping Table
+## Artwork motifs
+
+These are illustration references. Use the [language guidance](docs/design-system.md#language) for customer-facing names.
 
 | Component / Section | Symbol / Icon Name | Deco Icon Metaphor |
 | :--- | :--- | :--- |

@@ -2,6 +2,10 @@
 
 Tophat Financial is a comprehensive, highly interactive personal finance and tactical portfolio planner. It enables users to project their income, visualize their savings trajectory, plan for college expenses, and dynamically allocate their tactical portfolio—all synchronized securely with a serverless backend.
 
+## Product design
+
+Read the [Tophat Financial design system](docs/design-system.md) before changing the interface. It is the canonical standard for Art Deco styling, shared components, financial displays, interaction states and accessibility. Use the [review checklist](docs/design-system.md#review-checklist) for UI changes.
+
 ## 🚀 Core Modules
 
 - **Income Planner**: Project your take-home pay, savings, and capital income over a 25-year horizon with advanced, customizable auto-escalation toggles ("Save Your Raise").
