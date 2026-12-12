@@ -1,0 +1,41 @@
+{
+  "sources": {
+    "SPY": {
+      "url": "https://query1.finance.yahoo.com/v8/finance/chart/SPY?period1=1028160000&period2=1767225600&interval=1d&events=div%2Csplits&includeAdjustedClose=true",
+      "sha256": "9f3b42c60e4c1d32f1b0480e497387a04197dbdeff14770a13539696b21519c8",
+      "retrieved": "2026-12-12T19:42:15.344235+00:00"
+    },
+    "IEF": {
+      "url": "https://query1.finance.yahoo.com/v8/finance/chart/IEF?period1=1028160000&period2=1767225600&interval=1d&events=div%2Csplits&includeAdjustedClose=true",
+      "sha256": "4b199ca5e8d5865685fe94eb912c401374cadccd4205d03329182c5d1630682a",
+      "retrieved": "2026-12-12T19:42:15.302322+00:00"
+    },
+    "IRX": {
+      "url": "https://query1.finance.yahoo.com/v8/finance/chart/%5EIRX?period1=1028160000&period2=1767225600&interval=1d&events=div%2Csplits&includeAdjustedClose=true",
+      "sha256": "f218146940d06c65f2bc4795717a7f33735532dc1f79302520115a5716ba644f",
+      "retrieved": "2026-12-12T19:42:50.754312+00:00"
+    },
+    "VIX": {
+      "url": "https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv",
+      "sha256": "78d57dbee431ece410b33312b85854152107f072e2ccf743a3a12abe3112eb06",
+      "retrieved": "2026-12-12T19:42:15.363024+00:00"
+    },
+    "CPI0": {
+      "url": "https://api.bls.gov/publicAPI/v2/timeseries/data/CUUR0000SA0?startyear=2002&endyear=2005",
+      "sha256": "1c111d5665f6f1a1ba9ecf961b49bf8ed5234a7a6a4ad32d40ab22f515d37a20",
+      "retrieved": "2026-12-12T19:43:49.402920+00:00"
+    },
+    "CPI1": {
+      "url": "https://api.bls.gov/publicAPI/v2/timeseries/data/CUUR0000SA0?startyear=2006&endyear=2015",
+      "sha256": "389339437f6e348d88e523575fca53aaf03aa83323d337c90dacdca80e9ca047",
+      "retrieved": "2026-12-12T19:43:49.524176+00:00"
+    },
+    "CPI2": {
+      "url": "https://api.bls.gov/publicAPI/v2/timeseries/data/CUUR0000SA0?startyear=2016&endyear=2025",
+      "sha256": "741a1037970b8e177f3c7941448be8f1c2d000ea5d4e8e59d41559f938dd8cd3",
+      "retrieved": "2026-12-12T19:42:50.801918+00:00"
+    }
+  },
+  "rows": 276,
+  "months_sha256": "b17ade75b50314e8cb909a83cda6369bd76600aa11b98e0859142035eb94e188"
+}
