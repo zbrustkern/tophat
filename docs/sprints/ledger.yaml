@@ -51,9 +51,9 @@ sprints:
     updated: "2026-12-12T17:44:26+00:00"
   - id: SPRINT-0011
     title: Validate long-term strategy outcomes
-    status: planned
+    status: in-progress
     created: "2026-12-12T16:22:00+00:00"
-    updated: "2026-12-12T16:22:00+00:00"
+    updated: "2026-12-12T19:42:38+00:00"
   - id: SPRINT-0012
     title: See the cost today and the result later
     status: planned
