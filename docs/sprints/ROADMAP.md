@@ -22,9 +22,9 @@ Keep the standalone planners, the original forward and reverse retirement questi
 
 ## Product decisions still open
 
-- **Retirement across accounts.** The dashboard estimates retirement income for a single paycheck without selected portfolios. With multiple earners or portfolios it shows the asset milestone. Keep that fallback until the household can explicitly identify eligible account shares, resolve overlap with Income opening balances and choose a draw date. Test a shared home and retirement account after a confirmed withdrawal. Never turn the entire net worth into retirement income.
+- **[Retirement across accounts](../household-reconciliation.md#retirement-across-accounts).** The dashboard estimates retirement income for a single paycheck without selected portfolios. With multiple earners or portfolios it shows the asset milestone. Keep that fallback until the household can explicitly identify eligible account shares, resolve overlap with Income opening balances and choose a draw date. Test a shared home and retirement account after a confirmed withdrawal. Never turn the entire net worth into retirement income.
 - **Planning assumptions.** Before wider release, review the simplified tax engine’s 2025 assumptions, user-supplied annual room, 12-month election horizon and unmodeled withdrawal costs. Make limitations visible where they change the decision. Distinguish observed balances from scheduled projections.
-- **Investment evidence.** Review Sprint 0011 results before changing any default or adding strategy UI. Apply the [design system](../design-system.md) to changes as they land. Use Sprint 0012 for remaining inconsistencies.
+- **Investment evidence.** The [Sprint 0011 results](../../research/strategy/README.md) support keeping ordinary contribution bands as the comparison baseline and the tactical overlay optional. Defer the strategy UI. Apply the [design system](../design-system.md) to changes as they land. Use Sprint 0012 for remaining inconsistencies.
 
 ## Release coordination
 

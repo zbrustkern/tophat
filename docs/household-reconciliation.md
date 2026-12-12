@@ -125,3 +125,20 @@ The [current roadmap](sprints/ROADMAP.md) supersedes the earlier delivery sequen
 - [Next Dollar](sprints/SPRINT-0009.md#local-results) previews a locally confirmed priority list. Verified current pay and spending determine cash capacity. The preview subtracts existing payroll from employee room, uses confirmed monthly funding to compute gaps and reports employer match separately. Proposed account deposits reuse Portfolio’s contribution-only projection. Previewing leaves saved plans and household totals unchanged.
 
 - [Adoption and reversal](sprints/SPRINT-0010.md#local-results) use versioned household records. The current budget, household timeline and linked goals read these records together. A proposed goal does not create a withdrawal. Only a confirmed dated draw reduces future account principal.
+
+## Retirement across accounts
+
+**Decision for the next planning increment.** Keep the dollar income estimate for one Income plan with no selected Portfolio. For other households, keep the financial asset milestone and explain which facts would unlock an income figure. The [current preview](../src/lib/dashboardPlans.ts) uses the dated projection for eligible single-paycheck cases. The [household calculation](../src/hooks/useMasterCalculations.ts) currently drops every Income opening balance as soon as any Portfolio is present. That prevents one overlap but can omit an unrelated account. An asset milestone alone cannot distinguish these cases.
+
+### When a household income estimate is justified
+
+1. Pick one first-withdrawal month, withdrawal rate and dollar basis. A job's last paycheck stops its own deposits. It does not set the household draw date. Keep the two independent planner questions and compare their outputs only with matching dates and assumptions.
+2. Map each Income opening balance to its underlying account or explicitly confirm it as separate. Use the portfolio valuation for a mapped balance and count a separate one once. Resolve employee transfers and employer matches by identity, source, destination and dates. A repeated dollar amount is insufficient evidence of overlap.
+3. Reuse the [monthly timeline](../src/lib/calculations/householdTimeline.ts) and [goal claims](../src/lib/goalFunding.ts). Use the account's return and actual dated events. Protect cash floors, exclude home equity and ineligible accounts, and count only available retirement shares. Count an outside retirement balance only when its separate identity is confirmed. Never add the goal balance to the account that backs it.
+4. Apply the agreed annual draw rate to the eligible balance at that date and divide by 12 for **initial gross monthly income**. Show contributions by account, omitted amounts and reasons. Leave after-tax income unavailable until withdrawal ordering, account treatment and household taxes are modeled. Leave the income estimate unavailable for unresolved overlap, invalid allocations or a date outside the timeline. A savings target alone never schedules a transfer.
+
+### Examples to test before changing the dashboard
+
+- At 0% growth, $100,000 shared 60% retirement and 40% home funds $60,000 of retirement. With no confirmed withdrawal, a $30,000 home target changes nothing. A confirmed unassigned $30,000 withdrawal leaves $70,000. Under today's proportional claim reduction, $42,000 remains for retirement and $28,000 for home. At a 4% illustration that means $140/month gross from this account, down from $200. A future explicitly home-only draw would leave $60,000 and $10,000. Never infer that instruction from a goal name.
+- Two earners stop in different years. An opening amount mapped to a portfolio contributes zero extra wealth. A confirmed independent amount continues growing after that earner stops. Switching a transfer from an outside stream to an eligible account must preserve the household total under identical returns.
+- Preserve the single-plan $400 → $402 → $400 case on adoption and reversal. Keep each standalone scenario untouched. A separate check of withdrawal sustainability would need a spending policy after deposits cease, since the contribution overlay makes no trades then.
