@@ -161,6 +161,9 @@ export async function saveCommitment({ scope, isCurrentScope, settings, plans, r
           throw new Error('Invalid or duplicate source plans. Save and review the plans first.');
         }
         ids.add(source.id);
+      }
+      // All source reads share the transaction snapshot and precede its only write.
+      await Promise.all(sources.map(async source => {
         const parent = await read(doc(database, 'users', uid, 'plans', source.id));
         if (!parent.exists()) throw new Error('A source plan was removed. Review the latest household.');
         const data = parent.data()!;
@@ -174,7 +177,7 @@ export async function saveCommitment({ scope, isCurrentScope, settings, plans, r
           planType: data.planType, details: hasDetails(details) ? details : {},
           membership: data.membership, sourcePlanId: data.sourcePlanId });
         if (actual !== source.version) throw new Error('A source plan changed. Review the latest household.');
-      }
+      }));
     }
     guard();
     transaction.set(settingsRef, {

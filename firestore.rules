@@ -94,14 +94,14 @@ service cloud.firestore {
     // Check for Admin privileges via custom claim or verified bootstrap admin email
     function isAdmin() {
       return isAuthenticated() && (
-        request.auth.token.role == 'admin' ||
-        (request.auth.token.email != null && request.auth.token.email == 'sentral@gmail.com')
+        request.auth.token.get('role', '') == 'admin' ||
+        (request.auth.token.get('email_verified', false) == true && request.auth.token.get('email', '') == 'sentral@gmail.com')
       );
     }
 
-    // Check if authenticated user is the owner of the resource OR an admin
+    // Check if authenticated user is the owner of the resource
     function isOwner(userId) {
-      return isAuthenticated() && (request.auth.uid == userId || isAdmin());
+      return isAuthenticated() && request.auth.uid == userId;
     }
 
     // Check that immutable fields have not been modified on update

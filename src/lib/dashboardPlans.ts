@@ -1,6 +1,7 @@
 import type { GlobalSettings, IncomePlan, Plan, SavingsPlan } from '@/types/chart';
 import { selectHousehold } from './householdSelection';
-import { incomeYears, projectIncome, projectSavings } from './calculations/retirement';
+import { incomeYears, projectIncome, projectSavings, retirementIncome } from './calculations/retirement';
+import { effectiveMonthlyRate, solveMonthlyDeposit } from './math/schedule';
 import { goals, type Priority } from './startingPoint';
 
 type Household = ReturnType<typeof selectHousehold>;
@@ -59,20 +60,29 @@ export function goalDraft(key: Priority, pay: IncomePlan, settings: GlobalSettin
 }
 
 export function retirementPreview(selected: Household, settings: GlobalSettings, year: number,
-  projection?: ReturnType<typeof projectIncome>) {
+  projection?: ReturnType<typeof projectIncome>,
+  dated?: { retirementBalance: number; initialPayroll: number }[]) {
   // A selected account replaces the Income opening balance. Its retirement eligibility
   // is unknown, so the dashboard shows the household asset milestone instead.
   if (selected.income.length !== 1 || selected.portfolios.length) return null;
   const pay = selected.income[0];
   const d = pay.details;
   const rows = projection ?? projectIncome(pay, settings, year);
-  const end = rows.at(-1);
-  if (!end) return null;
+  const original = rows.at(-1);
+  if (!original) return null;
+  const years = rows.length - 1;
+  const local = d.useGlobalSettings === false;
+  const point = dated?.[years - 1];
+  if (dated && years && (!point || !Number.isFinite(point.retirementBalance))) return null;
+  const draw = local ? d.withdrawalRate ?? .04 : settings.withdrawalRate;
+  const end = point ? { ...original, balance: point.retirementBalance,
+    conservativeIncome: retirementIncome(point.retirementBalance, draw) } : original;
+  const first = point && dated ? { ...rows[1], netContribution: dated[0].initialPayroll } : rows[1] ?? rows[0];
   const targets = selected.savings.filter(p => p.details.goalType === 'income_stream');
   const goal = targets.length === 1 ? targets[0] : undefined;
-  const standalone = { pay, first: rows[1] ?? rows[0], end, gap: null, goal };
+  const standalone = { pay, first, end, gap: null, goal,
+    originalIncome: point ? original.conservativeIncome : null };
   if (rows.length === 1 || !goal || goal.details.comparisonIncomeId !== pay.id || goal.details.linkedPortfolioIds?.length) return standalone;
-  const local = d.useGlobalSettings === false;
   const goalLocal = goal.details.useGlobalSettings === false;
   const g = goal.details;
   const age = goalLocal ? g.currentAge ?? 30 : settings.currentAge;
@@ -84,5 +94,9 @@ export function retirementPreview(selected: Household, settings: GlobalSettings,
       (local ? d.withdrawalRate ?? .04 : settings.withdrawalRate) !== (goalLocal ? g.withdrawalRate ?? .04 : settings.withdrawalRate) ||
       (d.retirementTaxRate ?? 0) !== target.taxRate || d.disasterConfig?.active ||
       rows.slice(1).some(r => r.netContribution !== end.netContribution || r.employerMatchAmount !== 0)) return standalone;
-  return { ...standalone, gap: Math.max(0, (target.requiredSavings - end.netContribution) / 12) };
+  // Solve only for the remaining shortfall. A dated election can expire
+  // before retirement, so the current contribution cannot be extrapolated.
+  const gap = solveMonthlyDeposit(0, Math.max(0, target.targetBalance - end.balance),
+    effectiveMonthlyRate(local ? d.returnRate : settings.returnRate), years * 12);
+  return { ...standalone, gap };
 }

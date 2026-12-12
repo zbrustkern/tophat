@@ -123,3 +123,35 @@ it('preserves future raises and savings escalation after the new pay anniversary
   expect(after.milestone!.savingsBalance).toBeCloseTo(132000 * .1 + 145200 * .12);
   expect(after.milestone!.savingsBalance).toBeGreaterThan(project([rising, budget]).milestone!.savingsBalance);
 });
+
+it('keeps the single-paycheck hero on the dated schedule and reopens the gap on reversal', () => {
+  const income = { ...pay, details: { ...pay.details, timelineYears: 10, saveRate: .1 } };
+  const target = { ...goal, details: { ...goal.details, linkedPortfolioIds: [], comparisonIncomeId: pay.id,
+    currentAge: 38, retirementAge: 48, withdrawalRate: .04, desiredIncome: 402 * 12 } };
+  const plans = [income, budget, target];
+  const raise = { ...deposit, grossMonthly: 5, endDate: '2036-11-01' };
+  const before = project(plans).retirement!;
+  expect(before.end.conservativeIncome / 12).toBeCloseTo(400);
+  expect(before.gap).toBeCloseTo(5);
+  const after = project(plans, [raise]).retirement!;
+  expect(after.end.conservativeIncome / 12).toBeCloseTo(402);
+  expect(after.first.netContribution / 12).toBeCloseTo(1005);
+  expect(after.gap).toBeCloseTo(0);
+  expect(project(plans, [{ ...raise, endDate: deposit.endDate }]).retirement?.gap).toBeCloseTo(4.5);
+  expect(project(plans, [{ ...raise, status: 'reversed' }]).retirement).toEqual(before);
+});
+
+it('excludes reserves, unrelated goals and debt from the hero while counting a pay change', () => {
+  const income = { ...pay, details: { ...pay.details, saveRate: .1 } };
+  const reserve = { ...goal, details: { ...goal.details, goalType: 'target_amount' as const, linkedPortfolioIds: [] } };
+  const bank = { ...deposit, sourceId: budget.id, channel: 'bank' as const };
+  const after = project([income, budget, reserve], [
+    { ...bank, kind: 'liquidity' }, { ...bank, proposalId: 'debt', kind: 'debt' },
+    { ...deposit, proposalId: 'reserve', goalId: reserve.id },
+    { ...deposit, proposalId: 'job', kind: 'job', grossMonthly: 12000 },
+  ]);
+  expect(after.retirement?.end.balance).toBeCloseTo(26400);
+  expect(after.retirement?.first.netContribution).toBeCloseTo(14400);
+  expect(after.milestone?.savingsBalance).toBeCloseTo(38400);
+  expect(project([income, budget, fund], [deposit]).retirement).toBeNull();
+});

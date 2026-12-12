@@ -69,7 +69,8 @@ export function useMasterCalculations() {
     const goalResults = [...selected.savings, ...selected.college].map(plan => ({
       plan, ...householdGoal(plan, selected.funding, settings, asOf)
     }));
-    const retirement = activeRecords(settings).length ? null : retirementPreview(selected, settings, year, streams[0]?.rows);
+    const retirement = retirementPreview(selected, settings, year, streams[0]?.rows,
+      activeRecords(settings).length ? timeline.annual : undefined);
     const lastPayYear = streams.length ? Math.max(0, ...streams.map(s => s.rows.length - 1)) : householdYears;
     const trajectory: MasterTrajectoryPoint[] = [];
     for (let i = 0; i < 40; i++) {

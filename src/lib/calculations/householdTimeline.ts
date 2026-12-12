@@ -39,14 +39,22 @@ export function householdTimeline({ start, settings, streams, accounts, goals, b
   const monthly: { surplus: number; assets: number }[] = [];
   const annual = [];
   const outside = records.filter(r => !r.destinationAccountId && (r.kind === 'deposit' || r.kind === 'liquidity'));
+  const retirementDeposits = new Set(outside.filter(r => r.kind === 'deposit' && (r.goalId
+    ? goals.some(g => g.id === r.goalId && g.planType === 'savings' && g.details.goalType === 'income_stream')
+    : r.channel === 'payroll' && streams.some(s => s.plan.id === r.sourceId))));
   for (let year = 1; year <= 40; year++) {
     const checks = streams.flatMap(({ plan, rows }) => rows[year] ? [{ plan, row: rows[year] }] : []);
     const working = streams.length ? checks.length > 0 : year <= settings.retirementAge - settings.currentAge;
     const totals: Paycheck[] = checks.map(({ plan, row }) => ({ plan, row: { ...row } }));
-    let outflows = 0, observedCost = 0;
+    let outflows = 0, observedCost = 0, retirementBalance = 0, initialPayroll = 0;
     for (let i = 0; i < 12; i++) {
       const index = monthly.length, month = start + index;
       const m = commitmentMonth(checks, records, month, manual ? budget.details.monthlyTakeHome : undefined);
+      if (i === 0) {
+        const otherPayroll = records.reduce((sum, r) => r.channel === 'payroll' && r.kind === 'deposit' &&
+          applies(r, month) && !retirementDeposits.has(r) ? sum + r.grossMonthly * 12 : sum, 0);
+        initialPayroll = m.updated.reduce((n, c) => n + c.row.netContribution, 0) - otherPayroll;
+      }
       m.issues.forEach(issue => issues.add(issue));
       for (const r of records) {
         if (r.kind !== 'deposit' || r.channel !== 'payroll' || !applies(r, month)) continue;
@@ -65,6 +73,7 @@ export function householdTimeline({ start, settings, streams, accounts, goals, b
       outflows += m.bank;
       observedCost += m.bridge;
       const current = annualCashFlow(m.updated, working ? settings : null, working ? budget : undefined, annualBills);
+      retirementBalance = 0;
       let assets = paths.reduce((sum, a) => sum + a.balances[index], 0);
       for (const { plan, rows } of streams) {
         const last = rows.at(-1);
@@ -75,6 +84,7 @@ export function householdTimeline({ start, settings, streams, accounts, goals, b
         const value = prior * (1 + effectiveMonthlyRate(rate)) +
           (row ? (row.netContribution + row.employerMatchAmount) / 12 : 0) + (m.adjustments.get(plan.id) ?? 0);
         streamBalances.set(plan.id, value);
+        retirementBalance += value;
         assets += value;
       }
       for (const r of outside) {
@@ -89,12 +99,15 @@ export function householdTimeline({ start, settings, streams, accounts, goals, b
         const value = (extra.get(r.proposalId) ?? 0) * (1 + effectiveMonthlyRate(rate)) +
           (applies(r, month) ? monthlyDeposit(r) : 0);
         extra.set(r.proposalId, value);
+        // An explicit goal controls attribution. A reserve or a college deposit
+        // does not become retirement income merely because it came from pay.
+        if (retirementDeposits.has(r)) retirementBalance += value;
         assets += value;
       }
       monthly.push({ surplus: current.netCashFlow / 12 - m.bridge - m.bank, assets });
     }
     const flow = annualCashFlow(totals, working ? settings : null, working ? budget : undefined, annualBills + outflows);
-    annual.push({ ...flow, takeHome: flow.takeHome - observedCost, netCashFlow: flow.netCashFlow - observedCost,
+    annual.push({ ...flow, retirementBalance, initialPayroll, takeHome: flow.takeHome - observedCost, netCashFlow: flow.netCashFlow - observedCost,
       savingsBalance: monthly[monthly.length - 1].assets });
   }
   return { annual, monthly, paths, issues: Array.from(issues) };

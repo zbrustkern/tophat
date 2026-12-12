@@ -115,7 +115,9 @@ export default function DashboardPage() {
             <p className="text-sm text-zinc-200">{retirement.end.year === year
               ? money(retirement.end.balance) + ' today. No further payroll deposits are projected.'
               : money(retirement.end.balance) + ' projected in ' + retirement.end.year + ' with ' + monthly(retirement.first.netContribution) + '/mo in initial employee savings.'}</p>
-            <p className="mt-2 text-xs text-zinc-400">From {retirement.pay.planName} alone. Excludes home equity and other accounts.</p>
+            <p className="mt-2 text-xs text-zinc-400">From {retirement.pay.planName}{retirement.originalIncome !== null && ' with scheduled household changes'}. Excludes home equity and other accounts.</p>
+            {retirement.originalIncome !== null && monthly(retirement.originalIncome) !== monthly(retirement.end.conservativeIncome) &&
+              <p className="mt-2 text-sm text-teal-200">{monthly(retirement.originalIncome)}/mo before scheduled changes.</p>}
             {retirement.gap !== null && <p className="mt-4 text-sm text-teal-200">{money(retirement.gap)}/mo additional saving to match your retirement goal under these assumptions.</p>}
             <Link className={action + ' mt-5'} href={open(retirement.pay)}>Explore your income <ArrowUpRight size={16}/></Link>
           </> : <>
@@ -187,7 +189,7 @@ export default function DashboardPage() {
             <CardTitle className="flex items-center justify-between">
               <span>Projected assets and equity</span>
             </CardTitle>
-            <CardDescription>Each job’s deposits stop at its own retirement date. Existing balances continue to earn the modeled return. Future withdrawals are excluded.</CardDescription>
+            <CardDescription>Each job’s deposits stop at its own retirement date. Existing balances continue to earn the modeled return. Only scheduled withdrawals are included.</CardDescription>
           </CardHeader>
           <CardContent>
             <div className="h-[400px] w-full">

@@ -62,6 +62,8 @@ function Review({ settings, plans, facts, baseline, record, setRecord, dismiss, 
   const comparison = after && afterMonth && beforeMonth ? [
     ['Monthly surplus in ' + month(record.effectiveDate), beforeMonth.surplus, afterMonth.surplus],
     ['Financial assets in ' + month(monthDate(start + milestone)), baseline.timeline.monthly[milestone].assets, after.timeline.monthly[milestone].assets],
+    ...(baseline.retirement && after.retirement ? [['Initial retirement income per month · gross',
+      baseline.retirement.end.conservativeIncome / 12, after.retirement.end.conservativeIncome / 12]] : []),
     ...(account ? [[account.planName + ' at that date', path(baseline), path(after)]] : [])
   ] as [string, number, number][] : [];
   return <section className={panel + ' border-deco-gold/60'} aria-label="Review household change">

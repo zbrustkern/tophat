@@ -33,6 +33,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!nextUser) return;
 
       let nextRole = getUserRole(nextUser.email);
+      if (nextRole === 'admin' && !nextUser.emailVerified) nextRole = 'paid';
       try {
         const token = await nextUser.getIdTokenResult(true);
         nextRole = (token.claims.role as UserRole | undefined) ?? nextRole;
