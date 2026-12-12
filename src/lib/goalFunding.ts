@@ -60,7 +60,7 @@ function usageIssue(account: RebalancePlan, goal: Goal) {
 
 export function householdGoal(goal: Goal, sources: FundingSource[], settings: GlobalSettings) {
   const ids = Array.from(new Set(goal.details.linkedPortfolioIds ?? []));
-  const invalid = (message: string) => ({ error: message, required: null, opening: null, projected: null, months: null });
+  const invalid = (message: string) => ({ error: message, required: null, opening: null, projected: null, months: null, target: null });
   try {
     let months: number, target: number, depositRate: number, opening: number;
     if (goal.planType === 'college') {
@@ -101,7 +101,7 @@ export function householdGoal(goal: Goal, sources: FundingSource[], settings: Gl
     // Existing assets grow at their own rates. Only hypothetical future
     // deposits grow at the goal's assumption. No new household flow is created.
     const required = solveMonthlyDeposit(0, Math.max(0, target - projected), effectiveMonthlyRate(depositRate), months);
-    return { error: null, required, opening, projected, months };
+    return { error: null, required, opening, projected, months, target };
   } catch {
     return invalid('Review the balance, rate and timeline.');
   }

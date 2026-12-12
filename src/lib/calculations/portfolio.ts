@@ -19,7 +19,7 @@ function monthsSince(d: RebalanceDetails, asOf: string) {
   return Math.max(0, months - (next.getUTCDate() === 1 ? 0 : 1));
 }
 
-function isSpeculative(a: Asset) {
+export function isSpeculative(a: Asset) {
   return a.type === 'crypto' || a.riskTier === 'speculative';
 }
 
@@ -46,10 +46,10 @@ function weights(assets: Asset[], cap: number) {
 }
 
 // VIX 20 is neutral. Each index point shifts cash by one percentage point.
-export function cashTilt(base: number, vix?: number) {
+export function cashTilt(base: number, vix?: number, drawdown = 0) {
   const bounded = (shift: number) => Math.max(-.05, Math.min(.05, shift));
   const vixShift = vix == null ? 0 : bounded((20 - vix) / 100);
-  const tilt = vixShift;
+  const tilt = bounded(vixShift - bounded(drawdown / 4));
   return Math.max(-base, Math.min(1 - base, tilt));
 }
 

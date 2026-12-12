@@ -5,7 +5,21 @@ export interface GlobalIncome {
   amount: number;
 }
 
+// Percentages are expressed in percentage points. Targets divide non-cash investments.
+export type InvestmentClass = 'equity' | 'bond' | 'crypto';
+export interface ContributionPolicy {
+  weights: Record<InvestmentClass, number>;
+  band: number;
+  excluded: InvestmentClass[];
+}
+export interface HouseholdPolicy extends ContributionPolicy {
+  cashPercent: number;
+  // Household location rules may restrict a class in specific wrappers.
+  locations: { asset: InvestmentClass; wrapper: NonNullable<RebalanceDetails['taxType']> }[];
+}
+
 export interface GlobalSettings {
+  householdPolicy?: HouseholdPolicy;
   goalShares?: { accountId: string; goalId: string; share: number }[];
   taxRate: number;
   returnRate: number;
@@ -197,6 +211,7 @@ export interface Asset {
 
 // Rebalance Plan Types
 export interface RebalanceDetails {
+  contributionPolicy?: ContributionPolicy;
   currentCash: number;
   currentEquity: number;
   targetAnnualReturn: number;

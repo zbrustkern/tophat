@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { usePlanDraft } from '@/hooks/usePlanDraft';
 import { useAuth } from '@/contexts/AuthContext';
 import { useFinanceScope } from '@/contexts/FinanceScope';
@@ -29,6 +29,11 @@ import { HistoryTracker } from "./HistoryTracker";
 import { LiveOptionsScanner } from "./LiveOptionsScanner";
 import { todayDate } from '@/lib/calculations/college';
 import { PortfolioReview } from './PortfolioReview';
+import { useSettings } from '@/contexts/SettingsContext';
+import { contributionAccount, contributionContext, type ContributionContext } from '@/lib/contributionContext';
+import { policyIssue } from '@/lib/calculations/contribution';
+import { ContributionComparison } from './ContributionComparison';
+import { ContributionPolicyFields } from './ContributionPolicyFields';
 import { defaultSpeculativeCap } from '@/lib/calculations/portfolio';
 
 const defaultPlan: RebalancePlan = {
@@ -51,6 +56,9 @@ const defaultPlan: RebalancePlan = {
 export default function DeploymentDashboard({ planId }: { planId?: string | null }) {
   const { user } = useAuth();
   const { plans, isDemoMode } = usePlans();
+  const { settings, loading: settingsLoading, error: settingsError } = useSettings();
+  const [comparison, setComparison] = useState<ContributionContext | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const { scope, isCurrentScope } = useFinanceScope();
   const { loading: saving, error, savePlan, takeSnapshot } = usePlanManagement<RebalancePlan>();
   const { toast } = useToast();
@@ -64,12 +72,13 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
       if (existing && existing.planType === 'rebalance') return existing as RebalancePlan;
     }
     return { ...defaultPlan, details: { ...defaultPlan.details, startDate: todayDate() } };
-  }, planId);
+  }, planId, comparison !== null);
 
   const { calculateRebalanceData } = usePortfolioLogic();
   const results = calculateRebalanceData(plan);
   const d = plan.details;
-  const blocked = results.errors.length > 0;
+  const policyError = d.contributionPolicy && policyIssue(d.contributionPolicy);
+  const blocked = results.errors.length > 0 || !!policyError;
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [quoteStatus, setQuoteStatus] = useState<string | null>(null);
 
@@ -264,6 +273,11 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
     }
   };
 
+  if (comparison) return <ContributionComparison context={comparison} onExit={() => {
+    setComparison(null);
+    requestAnimationFrame(() => trigger.current?.focus());
+  }}/>;
+
   const linkedGoals = plans.filter(p => p.membership !== 'variant' &&
     (p.planType === 'savings' || p.planType === 'college' || p.planType === 'house') &&
     (p.details.linkedPortfolioIds?.includes(plan.id) || (p.details as { linkedPortfolioId?: string }).linkedPortfolioId === plan.id));
@@ -282,7 +296,15 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
             </CardDescription>
           </CardHeader>
           <CardContent className="pt-6 space-y-6">
-            <PlanNameField value={plan.planName} onChange={handleChange} />
+            <div className="flex flex-wrap items-end gap-4">
+              <div className="min-w-0 flex-[1_1_16rem]"><PlanNameField value={plan.planName} onChange={handleChange}/></div>
+              <Button ref={trigger} disabled={blocked || saving || isRefreshing || isSnapshotting || isBackfilling || settingsLoading}
+                className="min-h-11 h-auto max-w-full whitespace-normal px-4 py-2 font-sans text-sm normal-case tracking-normal"
+                onClick={() => setComparison(contributionContext(plan, plans, settingsError ? null : settings))}>
+                Compare a deposit
+              </Button>
+            </div>
+            {settingsError && <p role="alert" className="text-sm text-amber-200">Household settings unavailable. Comparisons use this account alone.</p>}
 
             {linkedGoals.length > 0 && <p className="text-sm text-zinc-300">Linked goals · {linkedGoals.map(g => g.planName).join(', ')}. Review shared funding on the dashboard.</p>}
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -307,10 +329,24 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
                   onChange={e => setPlan({ ...plan, details: { ...d, useVixOverlay: e.target.checked } })}/>Compare a VIX scenario</label>
                 {d.useVixOverlay && <>
                   <FormField label="VIX index level (^VIX)" name="mockVix" value={d.mockVix ?? ''} onChange={handleChange}/>
-                  <p className="text-sm text-zinc-300">Use the index level only. The VIXY share price uses a different scale. The cash target can move up to five percentage points within the cash floor. Deposits stay fixed.</p>
+                  <p className="text-sm text-zinc-300">Use the index level only. The VIXY share price uses a different scale. VIX 20 is neutral. Higher levels lower target cash and lower levels raise it, by at most five percentage points and subject to the cash floor. Deposits stay fixed.</p>
                 </>}
               </>}
             </div>
+
+            <details className="border-t border-white/15 pt-2">
+              <summary className="min-h-11 cursor-pointer py-2 text-deco-gold">Policy for new deposits</summary>
+              <p className="mb-3 text-sm text-zinc-300">{d.contributionPolicy
+                ? 'These class targets apply to new deposits. The holding targets above still measure existing positions.'
+                : 'Targets follow the holdings above until you edit them. The starting band is two percentage points.'} Save the portfolio to keep your policy.</p>
+              <ContributionPolicyFields policy={d.contributionPolicy ?? contributionAccount(plan).policy}
+                onChange={contributionPolicy => setPlan({ ...plan, details: { ...d, contributionPolicy } })}/>
+              {d.contributionPolicy && <Button variant="outline" onClick={() => {
+                const details = { ...d };
+                delete details.contributionPolicy;
+                setPlan({ ...plan, details });
+              }}>Follow holding targets</Button>}
+            </details>
 
             <div className="grid md:grid-cols-3 gap-4 border-t border-white/10 pt-4">
               <div className="col-span-1 md:col-span-3">
@@ -461,7 +497,7 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
           <CardFooter className="bg-slate-950/80 border-t border-white/10 py-4">
             <div className="flex w-full flex-wrap gap-2 items-center justify-between">
               <div className="space-y-1 text-sm text-zinc-300">
-                {blocked ? results.errors.map(message => <p key={message} className="text-amber-300">{message}</p>) :
+                {blocked ? [...results.errors, ...(policyError ? [policyError] : [])].map(message => <p key={message} className="text-amber-300">{message}</p>) :
                   <p>Current value · {results.amounts.total.toLocaleString('en-US', { style: 'currency', currency: 'USD' })}</p>}
               </div>
               <div className="flex flex-wrap gap-2">

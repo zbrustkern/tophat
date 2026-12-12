@@ -159,3 +159,19 @@ describe('Settings page scope without the provider layout key', () => {
     expect(saveButton()).toBeEnabled();
   });
 });
+
+it('saves only an explicitly edited, balanced household policy', async () => {
+  render(<SettingsWithoutFinanceContent/>);
+  snapshot('account-a', { currentAge: 42 });
+  await act(async () => fixture.listeners.get('users/account-a/plans')!({ docs: [] }));
+  fireEvent.click(screen.getByText('Household investment policy'));
+  expect(fixture.write).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText('Equities (%)'), { target: { value: '60' } });
+  fireEvent.click(saveButton());
+  expect(fixture.write).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText('Bonds (%)'), { target: { value: '40' } });
+  fireEvent.click(saveButton());
+  await waitFor(() => expect(fixture.write).toHaveBeenCalledWith('users/account-a/settings/global', {
+    householdPolicy: { weights: { equity: 60, bond: 40, crypto: 0 }, cashPercent: 0, band: 2, excluded: [], locations: [] }
+  }, { merge: true }));
+});

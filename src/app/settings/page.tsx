@@ -3,6 +3,9 @@
 import { useRef, useState } from 'react';
 import { useSettings } from '@/contexts/SettingsContext';
 import { useFinanceScope } from '@/contexts/FinanceScope';
+import { HouseholdPolicyFields } from '@/components/ContributionPolicyFields';
+import { contributionAccount, defaultHouseholdPolicy } from '@/lib/contributionContext';
+import { policyIssue } from '@/lib/calculations/contribution';
 import { clearIncomeReplacements } from '@/lib/incomeReconciliation';
 import { selectHousehold } from '@/lib/householdSelection';
 import { usePlans } from '@/contexts/PlansContext';
@@ -41,6 +44,10 @@ function SettingsForm({ isDemoMode, isCurrentScope }: { isDemoMode: boolean; isC
 
   const handleSave = async () => {
     if (!formData || !hasEdits || isDemoMode || !isCurrentScope() || saving.current) return;
+    if (edits.householdPolicy && policyIssue(edits.householdPolicy)) {
+      setNotice({ text: 'Check household investment targets before saving.' });
+      return;
+    }
     if (formData.payors.some(name => !name.trim()) || new Set(formData.payors).size !== formData.payors.length) {
       setNotice({ text: 'Each person needs a unique, nonempty name.' });
       return;
@@ -128,7 +135,7 @@ function SettingsForm({ isDemoMode, isCurrentScope }: { isDemoMode: boolean; isC
           {error}
         </div>
       )}
-      <div className="mb-6 flex justify-between items-center border-b border-white/10 pb-6">
+      <div className="mb-6 flex flex-col gap-4 sm:flex-row justify-between sm:items-center border-b border-white/10 pb-6">
         <div>
           <h1 className="text-3xl font-display font-semibold uppercase tracking-widest text-deco-gold">Global Settings</h1>
           <p className="text-muted-foreground text-xs font-light mt-1">
@@ -307,6 +314,15 @@ function SettingsForm({ isDemoMode, isCurrentScope }: { isDemoMode: boolean; isC
           </CardContent>
         </Card>
 
+        <details className="min-w-0 space-y-3 rounded-sm border border-white/20 bg-card p-5 md:col-span-2">
+          <summary className="cursor-pointer font-display text-lg text-deco-gold">Household investment policy</summary>
+          <p className="text-sm text-zinc-300">{formData.householdPolicy
+            ? 'These limits apply alongside the destination account’s policy in household deposit comparisons.'
+            : 'Initial targets reflect selected portfolio targets. Editing them sets household rules when you save Settings.'} Existing holdings and monthly deposits stay unchanged.</p>
+          <HouseholdPolicyFields policy={formData.householdPolicy ?? defaultHouseholdPolicy(selected.portfolios.map(p => contributionAccount(p)))}
+            onChange={householdPolicy => edit({ householdPolicy })}/>
+        </details>
+
         {/* Guest previews are scoped to this tab. Never persist their IDs in guest settings. */}
         {!guestStart && <Card className="md:col-span-2 bg-card/60 backdrop-blur-md border border-deco-gold/20 shadow-2xl rounded-sm">
           <CardHeader className="pb-3 border-b border-white/10">
@@ -359,7 +375,7 @@ function SettingsForm({ isDemoMode, isCurrentScope }: { isDemoMode: boolean; isC
         </Card>}
 
         <Card className="md:col-span-2 bg-card/60 backdrop-blur-md border border-deco-gold/20 shadow-2xl rounded-sm">
-          <CardHeader className="flex flex-row justify-between items-start border-b border-white/10 pb-3">
+          <CardHeader className="flex flex-col sm:flex-row justify-between items-start border-b border-white/10 pb-3">
             <div>
               <CardTitle className="text-lg font-display uppercase tracking-widest text-deco-gold">Household & Incomes</CardTitle>
               <CardDescription className="text-xs text-muted-foreground">Manage the people in your household and their baseline annual income. Names in use are locked to preserve plan links.</CardDescription>
