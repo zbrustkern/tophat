@@ -8,6 +8,8 @@ import { useMasterCalculations } from '@/hooks/useMasterCalculations';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { useRouter } from 'next/navigation';
+import { nextDollarContext } from '@/lib/nextDollarContext';
+import { todayDate } from '@/lib/calculations/college';
 import { NextDollarRecommendations } from '@/components/NextDollarRecommendations';
 import { useFinanceScope } from '@/contexts/FinanceScope';
 import { QuickStart } from '@/components/QuickStart';
@@ -53,6 +55,7 @@ export default function DashboardPage() {
 
   const data = calculateMasterData(plans, settings)!;
   const { waterfall, totalAssets, trajectory, selected, manual, issues } = data;
+  const nextFacts = nextDollarContext(data, plans, settings, todayDate());
   const allocations = data.allocations.filter(a => a.value > 0);
   const year = new Date().getFullYear();
   const { retirement, milestone, openingPoint } = data;
@@ -81,7 +84,7 @@ export default function DashboardPage() {
     ...(!selected.house ? [{ label: 'Add an owned home', href: '/house?plan=new' }] : [])
   ];
   const statedGoals = [...selected.savings, ...selected.college].map(plan => ({
-    plan, ...householdGoal(plan, selected.funding, settings)
+    plan, ...householdGoal(plan, selected.funding, settings, nextFacts.asOf)
   }));
 
   return (
@@ -258,7 +261,8 @@ export default function DashboardPage() {
       </div>}
 
       <div className="mt-8">
-        <NextDollarRecommendations />
+        {settingsError ? <p role="alert">Next Dollar needs current settings. Reload to check your household inputs.</p> :
+          <NextDollarRecommendations key={finance.scope.key + JSON.stringify(nextFacts)} facts={nextFacts}/>}
       </div>
     </main>
   );

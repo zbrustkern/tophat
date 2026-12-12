@@ -83,18 +83,13 @@ export function contributionContext(plan: RebalancePlan, plans: Plan[], settings
     if (!source) return a;
     for (const { goal, share } of source.claims) {
       if (share === 0) continue;
-      const funding = householdGoal(goal, selected.funding, settings);
+      const funding = householdGoal(goal, selected.funding, settings, asOf);
       if (funding.months == null || funding.target == null || funding.opening == null || share == null) {
         if (p.id === plan.id) warnings.push(goal.planName + ' · ' + (funding.error || 'Check goal shares.'));
         a.reserve = true;
         continue;
       }
-      let months = funding.months;
-      if (goal.planType === 'college' && goal.details.projectionDate) {
-        const start = goal.details.projectionDate;
-        months = Math.max(0, months - (Number(asOf.slice(0, 4)) - Number(start.slice(0, 4))) * 12
-          - Number(asOf.slice(5, 7)) + Number(start.slice(5, 7)));
-      }
+      const months = funding.months;
       // A designated reserve already protects the entire deposit. Its own
       // emergency goal must not add the same liability to the floor again.
       if (months > 12 || a.reserve) {

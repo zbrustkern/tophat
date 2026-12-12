@@ -18,6 +18,8 @@ function calculateBudgetData(plan: BudgetPlan, settings: GlobalSettings | null, 
     return 0;
   }
   const issues = [...selected.issues];
+  const cashIssues = [...selected.cashIssues];
+  const flag = (message: string) => { issues.push(message); cashIssues.push(message); };
   const localMode = plan.details.useGlobalSettings === false;
   const legacyLinked = localMode && plan.id !== 'new' && !plan.membership &&
     !Object.hasOwn(plan.details, 'monthlyTakeHome') && selected.income.length > 0;
@@ -33,6 +35,7 @@ function calculateBudgetData(plan: BudgetPlan, settings: GlobalSettings | null, 
   const checks = manual ? [] : modeledChecks;
   const transfers = resolveBudgetTransfers(lineItems, selected.income, modeledChecks);
   issues.push(...transfers.issues);
+  if (!transfers.resolved) cashIssues.push(...transfers.issues);
   let bills = 0, itemizedHouseholdExpenses = 0, eligibleFloatMonthlySpend = 0;
   const spendingEstimate = lineItems.find(item => item.id === 'monthly-estimate');
   const names = new Set<string>();
@@ -42,7 +45,7 @@ function calculateBudgetData(plan: BudgetPlan, settings: GlobalSettings | null, 
     const amount = item.monthlyAmount;
     const label = (item.bill ?? '').trim().toLowerCase();
     if (!Number.isFinite(amount) || amount < 0) {
-      issues.push(`Review the monthly amount for ${item.bill || 'an unnamed bill'}.`);
+      flag(`Review the monthly amount for ${item.bill || 'an unnamed bill'}.`);
       continue;
     }
     if (item === spendingEstimate) continue;
@@ -54,15 +57,16 @@ function calculateBudgetData(plan: BudgetPlan, settings: GlobalSettings | null, 
     names.add(key);
     if (!item.payrollTransferId && !/hous|mortgage|rent\b/i.test((item.category ?? '') + ' ' + label)) eligibleFloatMonthlySpend += amount * share(item.payorId);
   }
-  for (const label of Array.from(possibleDuplicates)) issues.push(`Possible duplicate bill “${label}”. Both entries count toward monthly bills.`);
+  for (const label of Array.from(possibleDuplicates)) flag(`Possible duplicate bill “${label}”. Both entries count toward monthly bills.`);
 
   const house = selected.house;
   const manualHousing = transfers.rows.some(({ item, status }) => status !== 'attribution' && item.monthlyAmount > 0 &&
     (/\bmortgage\b|\brent\b|\bhousing\b|property tax|home insurance/i.test(item.bill) || /^(house|housing)$/i.test(item.category)));
   const includeHousing = plan.details.includeHousing ?? !manualHousing;
-  if (house && manualHousing) issues.push(includeHousing
-    ? 'Both your housing row and linked home are included. Check for duplicate payments.'
-    : 'Using your housing row. Linked home costs are excluded.');
+  if (house && manualHousing) {
+    if (includeHousing) flag('Both your housing row and linked home are included. Check for duplicate payments.');
+    else issues.push('Using your housing row. Linked home costs are excluded.');
+  }
   const injectedLineItems: BudgetLineItem[] = [];
   let householdHousing = 0;
   if (includeHousing && house?.details.status === 'owned') {
@@ -89,7 +93,7 @@ function calculateBudgetData(plan: BudgetPlan, settings: GlobalSettings | null, 
     modeledChecks.some(({ plan, row }) => row.netContribution > 0 &&
       (!item.payorId || item.payorId === 'Joint' || !plan.details.payorId || plan.details.payorId === item.payorId) &&
       Math.abs(item.monthlyAmount - row.netContribution / 12) < .005));
-  if (payrollOverlap) issues.push(`“${payrollOverlap.bill}” matches a modeled payroll contribution. If it is already withheld from pay, choose its payroll reference. Otherwise keep it as a separate bill.`);
+  if (payrollOverlap) flag(`“${payrollOverlap.bill}” matches a modeled payroll contribution. If it is already withheld from pay, choose its payroll reference. Otherwise keep it as a separate bill.`);
   if (checks.length > 1 && checks.some(c => c.plan.details.useGlobalSettings === false)) {
     issues.push('Some jobs use individual tax estimates. Enable household assumptions on all jobs for a joint estimate.');
   }
@@ -111,7 +115,7 @@ function calculateBudgetData(plan: BudgetPlan, settings: GlobalSettings | null, 
   const attributedPayrollMonthly = transfers.attributed.reduce((sum, transfer) => sum +
     (transfer.monthlyAmount ?? 0) * (view === 'All' || view === transfer.payorId ? 1 : 0), 0);
   return {
-    waterfall, incomeSource, incomeKnown, manual, includeHousing, hasHome: !!house, issues, payors: [...payors, 'Joint'],
+    cashIssues, modeledChecks, waterfall, incomeSource, incomeKnown, manual, includeHousing, hasHome: !!house, issues, payors: [...payors, 'Joint'],
     totalExpenses: bills, injectedLineItems, estimateRemainder, transfers, attributedPayrollMonthly,
     floatMetrics: { eligibleFloatMonthlySpend, retainedFloatBuffer: eligibleFloatMonthlySpend, hysaApy, annualFloatYield: eligibleFloatMonthlySpend * hysaApy }
   };

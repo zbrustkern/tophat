@@ -58,15 +58,21 @@ function usageIssue(account: RebalancePlan, goal: Goal) {
   return null;
 }
 
-export function householdGoal(goal: Goal, sources: FundingSource[], settings: GlobalSettings) {
+export function householdGoal(goal: Goal, sources: FundingSource[], settings: GlobalSettings, asOf?: string) {
   const ids = Array.from(new Set(goal.details.linkedPortfolioIds ?? []));
   const invalid = (message: string) => ({ error: message, required: null, opening: null, projected: null, months: null, target: null });
   try {
     let months: number, target: number, depositRate: number, opening: number;
     if (goal.planType === 'college') {
-      const { inputs } = resolveCollegeInputs(goal, settings);
+      const { inputs } = resolveCollegeInputs(goal, settings, [], asOf);
       const result = projectCollege(inputs);
       months = Math.round((inputs.collegeAge - inputs.childAge) * 12);
+      if (asOf && goal.details.projectionDate) {
+        const month = (iso: string) => Number(iso.slice(0, 4)) * 12 + Number(iso.slice(5, 7));
+        const elapsed = month(asOf) - month(goal.details.projectionDate);
+        if (elapsed < 0) return invalid('Review the future start date for this college goal.');
+        months = Math.max(0, months - elapsed);
+      }
       target = result.projectedTarget;
       depositRate = inputs.annualReturn;
       opening = inputs.openingBalance;

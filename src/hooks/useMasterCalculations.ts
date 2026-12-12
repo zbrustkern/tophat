@@ -31,7 +31,7 @@ export function useMasterCalculations() {
     const budget: BudgetPlan = selected.budget ?? {
       id: '', planType: 'budget', planName: '', lastUpdated: new Date(0), details: { lineItems: [] }
     };
-    const { waterfall, issues, incomeSource, incomeKnown, manual, transfers } = calculateBudgetData(budget, settings, plans);
+    const { cashIssues, modeledChecks, waterfall, issues, incomeSource, incomeKnown, manual, transfers } = calculateBudgetData(budget, settings, plans);
     const year = new Date().getFullYear();
     const estimate = selected.income.length === 1
       ? selected.income[0].details : undefined;
@@ -89,7 +89,7 @@ export function useMasterCalculations() {
     // Use the exact plotted point. Never substitute the chart's final year for a later retirement.
     const milestone = streams.length && streams.every(s => s.rows.length) && lastPayYear <= trajectory.length
       ? (lastPayYear === 0 ? openingPoint : trajectory[lastPayYear - 1]) : null;
-    return { waterfall, totalAssets, allocations, trajectory, issues, selected, incomeSource, incomeKnown, manual, transfers,
+    return { cashIssues, modeledChecks, waterfall, totalAssets, allocations, trajectory, issues, selected, incomeSource, incomeKnown, manual, transfers,
       retirement, openingPoint, milestone };
   }
   return { calculateMasterData };

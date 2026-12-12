@@ -45,7 +45,7 @@ I ran the current calculation hooks at `7a70819` with synthetic plans in memory.
 | Enter the same $100,000 manually in Income and Savings with no portfolio. | Current assets rise from $100,000 to $200,000 while first projected assets fall from $122,000 to $110,000. The existing payroll deposit disappears from the projection. | When identified as the same account, show $100,000 today and $122,000 after growth and the $12,000 deposit. Equal amounts alone cannot establish that identity. |
 | Enter the identical all-in monthly housing cost in House and Budget. | About $884.19 becomes $1,768.37 using unrounded amounts. | Count the same obligation once. A separate repair bill still adds. |
 
-The code has several independent sources of these decisions. [Budget](../src/hooks/useBudgetCalculations.ts) and [Dashboard](../src/hooks/useMasterCalculations.ts) select plans separately. [Settings](../src/app/settings/page.tsx) writes singular income and savings IDs while [scenario changes](../src/app/dashboard/page.tsx) persist an income ID array. [Next Dollar](../src/components/NextDollarRecommendations.tsx) considers all plans again. Removing one widget would leave these other paths intact.
+The original dashboard selected plans independently in Budget, Settings and Next Dollar. The current dashboard passes reconciled sources and the Budget cash flow to [Next Dollar](../src/lib/nextDollarContext.ts).
 
 ## Which source should win?
 
@@ -115,11 +115,11 @@ This is a proposed handoff between modules. Start with plain typed examples and 
 
 **Proposal for Antigravity** — Challenge whether these decisions hold when two real transactions happen to match, two scenarios share the same job, a household aggregate is only partly replaced, or a linked account disappears. Find an example where these rules would still double count or drop money.
 
-## Implementation after Sprint 0007
+## Implementation through Sprint 0009
 
 The [current roadmap](sprints/ROADMAP.md) supersedes the earlier delivery sequence. Use the [sprint results](sprints/SPRINT-0007.md#local-results) to distinguish the implemented cases from the long-term design above.
 
 - Income plan IDs identify sources. Dashboard decisions stored with the selected IDs specify additional income, a whole replacement or a partial annual amount. Changes to the timeline still require a dated schedule.
 - Employee payroll references connect Budget rows to the modeled employee deduction. They do not identify a destination account or match. Budget does not infer identity from equal amounts.
 - Household account shares live in settings. Selected goals divide unreserved principal, with any residual left unassigned. A designated Cash Reserve counts its protected principal toward eligible emergency goals and stays unavailable for other uses. The household uses the account growth assumption on existing principal and the goal assumption on hypothetical future deposits. A linked account missing from the household cannot silently fall back to manual funding.
-- Next Dollar remains paused. Unknown account access, unverified room, observed pay without a bridge, missing expenses or unresolved transfer identities must be visible before suggestions can be adopted.
+- [Next Dollar](sprints/SPRINT-0009.md#local-results) previews a locally confirmed priority list. Verified current pay and spending determine cash capacity. The preview subtracts existing payroll from employee room, uses confirmed monthly funding to compute gaps and reports employer match separately. Proposed account deposits reuse Portfolio’s contribution-only projection. Previewing leaves saved plans and household totals unchanged.

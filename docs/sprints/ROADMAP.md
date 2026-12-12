@@ -19,4 +19,4 @@ Keep the standalone planners, the original forward and reverse retirement questi
 
 ## Release coordination
 
-The PlannerPy deployment workflow and permissions remain a separate workstream. Before the next staging push, check PlannerPy’s deploy-functions.yml for Node 20+ and verify deployment IAM permissions. Confirm backend rollout and snapshot parity on staging before promoting the coordinated changes. No production rollout is implied by sprint completion.
+The PlannerPy deployment workflow and permissions remain a separate workstream. Before the next staging push, check PlannerPy’s deploy-functions.yml for Node 20+, google-github-actions/auth@v2, Gen2 IAM permissions and a passing functions/test_snapshots.py step. Coordinate deployment of the matching Firestore rules. Confirm backend rollout and snapshot parity on staging before promoting the coordinated changes. No production rollout is implied by sprint completion.
