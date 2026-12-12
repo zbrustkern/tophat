@@ -7,7 +7,6 @@ import { useSettings } from '@/contexts/SettingsContext';
 import { useMasterCalculations } from '@/hooks/useMasterCalculations';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { useRouter } from 'next/navigation';
 import { nextDollarContext } from '@/lib/nextDollarContext';
 import { todayDate } from '@/lib/calculations/college';
 import { HouseholdChanges } from '@/components/HouseholdChanges';
@@ -26,15 +25,14 @@ const COLORS = ['#D4AF37', '#88CABC', '#A2B9DB', '#BB8D57', '#B89745'];
 const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 0, maximumFractionDigits: 2 });
 const money = (value: number) => Number.isFinite(value) ? currency.format(value) : '—';
 const formatCurrency = (value: number) => '$' + value.toLocaleString('en-US', { notation: 'compact' });
-const caption = 'font-display text-[11px] uppercase tracking-[.15em] text-zinc-400';
-const panel = 'min-w-0 rounded-sm border border-white/15 bg-card p-5';
-const action = 'inline-flex items-center gap-1 text-sm text-deco-gold hover:underline';
+const caption = 'text-sm text-muted-foreground';
+const panel = 'min-w-0 rounded-md border border-border bg-card p-4 sm:p-5';
+const action = 'inline-flex min-h-11 items-center gap-1 text-sm text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
 function open(plan: Plan) {
   return plan.planType === 'inheritance' ? '/' : planHref(plannerPaths[plan.planType], '', plan.id);
 }
 
 export default function DashboardPage() {
-  const router = useRouter();
   const finance = useFinanceScope();
   const { plans, loading, error, guestStart, setGuestStart, isDemoMode } = usePlans();
   const { settings, loading: waiting, error: settingsError } = useSettings();
@@ -84,9 +82,36 @@ export default function DashboardPage() {
     ...(!selected.house ? [{ label: 'Add an owned home', href: '/house?plan=new' }] : [])
   ];
   const statedGoals = data.goalResults;
+  // Only known explanatory notes belong in the disclosure. New issues stay visible.
+  const contextNotes = new Set([
+    'Portfolio balances replace the opening balances in Income.',
+    'Goals are targets. Only explicitly scheduled deposits and withdrawals affect household cash and assets.',
+    'Using your housing row. Linked home costs are excluded.'
+  ]);
+  const routineDetails = issues.filter(issue => contextNotes.has(issue));
+  const caveats = issues.filter(issue => !contextNotes.has(issue));
+  const cashCaveats = caveats.filter(issue => data.cashIssues.includes(issue) ||
+    /budget|take-home|paycheck|earners|tax estimates|incomplete Income/i.test(issue));
+  const projectionCaveats = caveats.filter(issue => !cashCaveats.includes(issue));
+  function correction(issue: string) {
+    const plan = selected.income.find(p => issue === 'Check projection assumptions for ' + p.planName + '.');
+    if (plan) return { href: open(plan), label: 'Review ' + plan.planName };
+    if (issue === 'No budget selected. Regular bills may be missing.') return { href: budgetUrl, label: 'Add monthly spending' };
+    if (/selected|selection|Settings|missing or excluded account/i.test(issue)) return { href: '/settings', label: 'Review household plans' };
+    if (cashCaveats.includes(issue)) return { href: budgetUrl, label: 'Review budget inputs' };
+    return { href: '/settings', label: 'Review household plans' };
+  }
+  function showCaveat(issue: string) {
+    const fix = correction(issue);
+    return <div key={issue} className="mt-3 border-l-2 border-warning pl-3 text-sm">
+      <p className="text-warning">{issue}</p>
+      <Link className={action} href={fix.href}>{fix.label} <ArrowUpRight size={14}/></Link>
+    </div>;
+  }
+
 
   return (
-    <main className="mx-auto min-h-screen max-w-7xl space-y-5 pb-8">
+    <main className="mx-auto min-h-screen max-w-6xl space-y-5 pb-8">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div><p className={caption}>{guestStart ? 'Guest preview · this tab only' : 'Household preview'}</p>
           <h1 className="mt-1 font-display text-3xl font-semibold">Your financial picture</h1></div>
@@ -99,41 +124,42 @@ export default function DashboardPage() {
           </> : <Button variant="outline" asChild><Link href="/settings"><SettingsIcon className="mr-2 h-4 w-4"/>Choose plans</Link></Button>}
         </div>
       </header>
-      {guestStart && <p className="text-sm text-zinc-400">Explore any tool below. Edit estimates here to change your preview. After signing into an empty account you can review these estimates and choose to save them.</p>}
-      {settingsError && <p role="alert" className="text-amber-300">{settingsError}</p>}
+      {guestStart && <p className="text-sm text-muted-foreground">Explore any tool below. Edit estimates here to change your preview. After signing into an empty account you can review these estimates and choose to save them.</p>}
+      {settingsError && <p role="alert" className="text-warning">{settingsError}</p>}
       {!isDemoMode && !guestStart && <HouseholdIncomeChoices
         key={finance.scope.key + JSON.stringify([settings, plans])}
         plans={plans} selected={selected} settings={settings} disabled={!!settingsError}/>}
       <section className="grid gap-4 lg:grid-cols-[1.15fr_1fr]">
-        <div className={panel + ' border-deco-gold/30 bg-gradient-to-br from-[#242218] to-[#101414]'}>
+        <div className={panel}>
           <p className={caption}>{retirement ? 'Initial retirement income · gross' :
             projected ? 'Assets and equity in ' + projected.year : 'Assets and equity today'}</p>
-          <h2 className="my-2 break-words font-display text-3xl font-semibold text-deco-gold sm:text-4xl">
+          <h2 className="my-2 break-words font-display text-3xl font-semibold text-primary sm:text-4xl">
             {retirement ? monthly(retirement.end.conservativeIncome) : milestone || data.allocations.length ? money(assetPoint.totalNetWorth) : '—'}
-            {retirement && <span className="text-base text-zinc-300"> / month</span>}</h2>
+            {retirement && <span className="text-base text-muted-foreground"> / month</span>}</h2>
           {retirement ? <>
-            <p className="text-sm text-zinc-200">{retirement.end.year === year
+            <p className="text-sm text-foreground">{retirement.end.year === year
               ? money(retirement.end.balance) + ' today. No further payroll deposits are projected.'
               : money(retirement.end.balance) + ' projected in ' + retirement.end.year + ' with ' + monthly(retirement.first.netContribution) + '/mo in initial employee savings.'}</p>
-            <p className="mt-2 text-xs text-zinc-400">From {retirement.pay.planName}{retirement.originalIncome !== null && ' with scheduled household changes'}. Excludes home equity and other accounts.</p>
+            <p className="mt-2 text-sm text-muted-foreground">From {retirement.pay.planName}{retirement.originalIncome !== null && ' with scheduled household changes'}. Excludes home equity and other accounts.</p>
             {retirement.originalIncome !== null && monthly(retirement.originalIncome) !== monthly(retirement.end.conservativeIncome) &&
-              <p className="mt-2 text-sm text-teal-200">{monthly(retirement.originalIncome)}/mo before scheduled changes.</p>}
-            {retirement.gap !== null && <p className="mt-4 text-sm text-teal-200">{money(retirement.gap)}/mo additional saving to match your retirement goal under these assumptions.</p>}
+              <p className="mt-2 text-sm text-foreground">{monthly(retirement.originalIncome)}/mo before scheduled changes.</p>}
+            {retirement.gap !== null && <p className="mt-4 text-sm text-foreground">{money(retirement.gap)}/mo additional saving to match your retirement goal under these assumptions.</p>}
             <Link className={action + ' mt-5'} href={open(retirement.pay)}>Explore your income <ArrowUpRight size={16}/></Link>
           </> : <>
-            {(milestone || data.allocations.length > 0) && <p className="text-sm text-zinc-200">
+            {(milestone || data.allocations.length > 0) && <p className="text-sm text-foreground">
               {money(assetPoint.savingsBalance)} in financial assets{selected.house && ' and ' + money(assetPoint.homeEquity) + ' in home equity'}.
             </p>}
-            {projected && <p className="mt-2 text-sm text-zinc-300">From {money(totalAssets)} today through the last projected paycheck.</p>}
-            {!!selected.portfolios.length && <p className="mt-2 text-xs text-zinc-400">Selected portfolios supply the starting balance. Retirement income depends on which assets you plan to use.</p>}
+            {projected && <p className="mt-2 text-sm text-muted-foreground">From {money(totalAssets)} today through the last projected paycheck.</p>}
+            {!!selected.portfolios.length && <p className="mt-2 text-sm text-muted-foreground">Selected portfolios supply the starting balance. Retirement income depends on which assets you plan to use.</p>}
             {selected.income.map(job => <Link key={job.id} className={action + ' mt-3 mr-4'} href={open(job)}>
               Explore {job.planName} <ArrowUpRight size={16}/></Link>)}
           </>}
+          {projectionCaveats.map(showCaveat)}
         </div>
         <div className={panel}>
           <div className="flex flex-wrap justify-between gap-2"><h2 className="font-display text-lg">Monthly cash flow</h2>
             <Link href={budgetUrl} className={action}>{selected.budget ? 'Edit budget' : 'Add spending'} <ArrowUpRight size={16}/></Link></div>
-          <p className="my-2 text-xs text-zinc-400">{known ? data.incomeSource : 'Income still needed'}</p>
+          <p className="my-2 text-sm text-muted-foreground">{known ? data.incomeSource : 'Income still needed'}</p>
           <dl className="divide-y divide-white/10 text-sm">
             {[
               ...(!manual && known ? [['Gross pay', monthly(waterfall.grossIncome)], ['Estimated tax', monthly(waterfall.taxes)], ['Payroll savings', monthly(savings)]] : []),
@@ -141,9 +167,12 @@ export default function DashboardPage() {
               ['Spending', billed ? monthly(waterfall.annualCoreBudget - data.bank * 12) : 'Add bills'],
               ...(data.bank ? [['Household commitments', money(data.bank)]] : []),
               ['After spending', billed && known ? monthly(waterfall.netCashFlow) : '—']
-            ].map(([label, value]) => <div key={label} className="flex flex-wrap justify-between gap-2 py-1.5 last:text-deco-gold"><dt>{label}</dt><dd className="font-medium tabular-nums">{value}</dd></div>)}
+            ].map(([label, value]) => <div key={label} className="flex flex-wrap justify-between gap-2 py-1.5 last:text-primary"><dt>{label}</dt><dd className="font-medium tabular-nums">{value}</dd></div>)}
           </dl>
-          {data.transfers.attributed.length > 0 && <details className="mt-3 text-sm text-zinc-300">
+          {source?.details.householdEstimate && <p className="mt-3 text-sm text-warning">Cash flow uses a household income estimate. <Link className={action} href={open(source)}>Review income estimate</Link></p>}
+          {cashCaveats.map(showCaveat)}
+          {!billed && !cashCaveats.some(issue => /budget/i.test(issue)) && <p className="mt-3 text-sm text-warning">Monthly bills are still needed. <Link className={action} href={budgetUrl}>Add monthly spending</Link></p>}
+          {data.transfers.attributed.length > 0 && <details className="mt-3 text-sm text-muted-foreground">
             <summary className="cursor-pointer">Payroll already reflected in take-home pay</summary>
             {data.transfers.attributed.map(transfer => <p className="mt-1" key={transfer.id}>
               {transfer.name} · {money(transfer.monthlyAmount ?? 0)}/mo excluded from bills
@@ -159,35 +188,35 @@ export default function DashboardPage() {
       </section>}
       {!!statedGoals.length && <section className={panel}>
         <h2 className="font-display text-lg">Your targets</h2>
-        <p className="mt-1 text-sm text-zinc-300">These requirements reflect scheduled household changes. Other existing funding is confirmed in Next Dollar.</p>
+        <p className="mt-1 text-sm text-muted-foreground">These requirements reflect scheduled household changes. Other existing funding is confirmed in Next Dollar.</p>
         {statedGoals.map(({ plan, required, error, opening, projected, months }) => <div key={plan.id} className="mt-3 border-t border-white/10 pt-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Link className={action} href={open(plan)}>{plan.planName}</Link>
             <span className="text-sm">{error || (required === null ? 'Due now' : money(required) + '/mo required')}</span>
           </div>
           {opening != null && projected != null && <details className="mt-1 text-sm">
-            <summary className="cursor-pointer text-zinc-300">Why this number?</summary>
-            <p className="mt-1 text-zinc-300">{money(opening)} {plan.details.linkedPortfolioIds?.length ? 'from assigned account shares at each account’s rate' : 'from the goal’s opening balance'} projects to {money(projected)} in {months} months including scheduled changes. New deposits use the goal’s return assumption. No withdrawal costs are modeled.</p>
+            <summary className="min-h-11 cursor-pointer py-2 text-muted-foreground">Why this number?</summary>
+            <p className="mt-1 text-muted-foreground">{money(opening)} {plan.details.linkedPortfolioIds?.length ? 'from assigned account shares at each account’s rate' : 'from the goal’s opening balance'} projects to {money(projected)} in {months} months including scheduled changes. New deposits use the goal’s return assumption. No withdrawal costs are modeled.</p>
           </details>}
         </div>)}
         {!!selected.funding.length && <GoalShares key={finance.scope.key + JSON.stringify(selected.funding)}
           sources={selected.funding} disabled={!!settingsError || isDemoMode || !!guestStart}/>}
       </section>}
-      <section className={panel}>
-        <h2 className="font-display text-lg">What’s included</h2>
+      <details className={panel}>
+        <summary className="min-h-11 cursor-pointer py-2 font-display text-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">What’s counted?</summary>
+        <p className="text-sm text-muted-foreground">Included plans and calculation context</p>
         <div className="my-2 flex flex-wrap gap-x-5 gap-y-2">
           {available.map(p => <Link key={p.id} href={open(p)} className={action}>{p.planName}<ArrowUpRight size={14}/></Link>)}
         </div>
-        {issues.map(issue => <p className="mt-1 text-sm text-amber-200" key={issue}>{issue}</p>)}
-      </section>
+        {routineDetails.map(issue => <p className="mt-2 text-sm text-muted-foreground" key={issue}>{issue}</p>)}
+      </details>
       {(totalAssets !== 0 || trajectory.some(p => p.totalNetWorth !== 0)) && <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        
+
         {/* Projected assets and equity (Spans 2 columns) */}
-        <Card onClick={() => router.push('/tactical-allocation')} className="lg:col-span-2 shadow-sm cursor-pointer hover:shadow-md transition-all group relative">
-          <ArrowUpRight className="absolute top-4 right-4 h-5 w-5 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity text-deco-gold" />
+        <Card className="min-w-0 lg:col-span-2">
           <CardHeader>
             <CardTitle className="flex items-center justify-between">
-              <span>Projected assets and equity</span>
+              <Link href="/tactical-allocation" className={action + " font-display text-lg"}>Projected assets and equity <ArrowUpRight size={16}/></Link>
             </CardTitle>
             <CardDescription>Each job’s deposits stop at its own retirement date. Existing balances continue to earn the modeled return. Only scheduled withdrawals are included.</CardDescription>
           </CardHeader>
@@ -222,10 +251,9 @@ export default function DashboardPage() {
 
         <div className="space-y-6 flex flex-col">
           {/* Current Asset Allocation */}
-          <Card onClick={() => router.push('/tactical-allocation')} className="flex-1 shadow-sm flex flex-col cursor-pointer hover:shadow-md transition-all group relative">
-            <ArrowUpRight className="absolute top-4 right-4 h-4 w-4 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity text-deco-gold" />
+          <Card className="min-w-0 flex-1 flex flex-col">
             <CardHeader>
-              <CardTitle>Asset Allocation</CardTitle>
+              <CardTitle><Link href="/tactical-allocation" className={action + " font-display text-lg"}>Asset Allocation <ArrowUpRight size={16}/></Link></CardTitle>
               <CardDescription>{money(totalAssets)} including equity. Only positive balances appear below.</CardDescription>
             </CardHeader>
             <CardContent className="flex-1 min-h-[250px]">
@@ -250,7 +278,7 @@ export default function DashboardPage() {
                   </PieChart>
                 </ResponsiveContainer>
               ) : (
-                <div className="h-full flex items-center justify-center text-slate-400">
+                <div className="h-full flex items-center justify-center text-muted-foreground">
                   No assets tracked yet.
                 </div>
               )}

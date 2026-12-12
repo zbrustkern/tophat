@@ -1,11 +1,16 @@
 import { Button } from '@/components/ui/button';
 
-export const dollars = new Intl.NumberFormat('en-US', {
-  style: 'currency',
-  currency: 'USD',
-  minimumFractionDigits: 0,
-  maximumFractionDigits: 2,
-});
+import { moneyFormatter, moneyText } from '@/components/MoneyInput';
+export const dollars = moneyFormatter;
+export const formatMoney = (value: number | null | undefined) => value == null || !Number.isFinite(value)
+  ? 'Unavailable' : dollars.format(Object.is(value, -0) ? 0 : value);
+
+export function monthlyChange(before: number | null | undefined, after: number | null | undefined, label: string) {
+  if (before == null || after == null || !Number.isFinite(after - before)) return '';
+  const delta = after - before;
+  return Math.abs(delta) < .005 ? `No change in ${label}.` :
+    `${formatMoney(Math.abs(delta))} ${delta > 0 ? 'more' : 'less'} in ${label} per month.`;
+}
 
 const percentage = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 
@@ -23,28 +28,29 @@ export function RetirementResults({ comparison, measures, alternativeLabel = 'Wh
 }) {
   if (comparison) {
     return (
-      <div className="max-w-full overflow-x-auto">
-      <table className="w-full border-collapse text-sm tabular-nums">
+      <div className="min-w-0 max-w-full">
+      <table role="table" className="block w-full border-collapse text-sm tabular-nums sm:table">
         <caption className="sr-only">Retirement scenario comparison</caption>
-        <thead className="border-b border-white/15 text-xs text-muted-foreground">
-          <tr>
-            <th scope="col" className="py-2 text-left">Measure</th>
-            <th scope="col" className="px-1 py-2 text-right">Starting point</th>
-            <th scope="col" className="px-1 py-2 text-right">{alternativeLabel}</th>
-            <th scope="col" className="py-2 text-right">Change</th>
+        <thead role="rowgroup" className="sr-only sm:not-sr-only sm:table-header-group border-b border-border text-sm text-muted-foreground">
+          <tr role="row">
+            <th role="columnheader" scope="col" className="py-2 text-left">Measure</th>
+            <th role="columnheader" scope="col" className="px-1 py-2 text-right">Starting point</th>
+            <th role="columnheader" scope="col" className="px-1 py-2 text-right">{alternativeLabel}</th>
+            <th role="columnheader" scope="col" className="py-2 text-right">Change</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup" className="block sm:table-row-group">
           {measures.map(({ label, starting, whatIf, percent }) => {
-            const format = (value: number | null | undefined) => value == null ? '—' : percent ? `${percentage.format(value)}%` : dollars.format(value);
+            const format = (value: number | null | undefined) => value == null || !Number.isFinite(value) ? 'Unavailable' : percent ? `${percentage.format(value)}%` : dollars.format(value);
             const delta = starting == null || whatIf == null ? null : whatIf - starting;
-            const change = delta == null ? '—' : `${delta > 0 ? '+' : delta < 0 ? '−' : ''}${percent ? `${percentage.format(Math.abs(delta))} pp` : dollars.format(Math.abs(delta))}`;
+            const displayedDelta = delta == null ? 0 : Number(moneyText(delta));
+            const change = delta == null || !Number.isFinite(delta) ? 'Unavailable' : `${displayedDelta > 0 ? '+' : displayedDelta < 0 ? '−' : ''}${percent ? `${percentage.format(Math.abs(delta))} pp` : dollars.format(Math.abs(delta))}`;
             return (
-              <tr key={label} className="border-b border-white/10">
-                <th scope="row" className="py-2 pr-1 text-left font-medium">{label}</th>
-                <td className="px-1 py-2 text-right">{format(starting)}</td>
-                <td className="px-1 py-2 text-right">{format(whatIf)}</td>
-                <td className="py-2 text-right font-semibold text-deco-gold">{change}</td>
+              <tr role="row" key={label} className="grid gap-2 border-b border-border py-3 sm:table-row sm:py-0">
+                <th role="rowheader" scope="row" className="text-left font-medium sm:py-2 sm:pr-1">{label}</th>
+                <td role="cell" data-label="Starting point" className="flex flex-wrap justify-between gap-2 before:content-[attr(data-label)] sm:table-cell sm:px-1 sm:py-2 sm:text-right sm:before:content-none">{format(starting)}</td>
+                <td role="cell" data-label={alternativeLabel} className="flex flex-wrap justify-between gap-2 before:content-[attr(data-label)] sm:table-cell sm:px-1 sm:py-2 sm:text-right sm:before:content-none">{format(whatIf)}</td>
+                <td role="cell" data-label="Change" className="flex flex-wrap justify-between gap-2 font-semibold text-deco-gold before:content-[attr(data-label)] sm:table-cell sm:py-2 sm:text-right sm:before:content-none">{change}</td>
               </tr>
             );
           })}
@@ -55,12 +61,12 @@ export function RetirementResults({ comparison, measures, alternativeLabel = 'Wh
   }
 
   return (
-    <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+    <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
       {measures.map(({ label, starting, percent }) => (
-        <div key={label} className="rounded-sm border border-white/10 bg-slate-950/50 p-3">
-          <dt className="text-xs text-muted-foreground">{label}</dt>
+        <div key={label} className="rounded-sm border border-white/10 bg-secondary p-3">
+          <dt className="text-sm text-muted-foreground">{label}</dt>
           <dd className="mt-1 break-words text-xl font-semibold text-deco-gold tabular-nums">
-            {starting === null ? '—' : percent ? `${percentage.format(starting)}%` : dollars.format(starting)}
+            {starting === null || !Number.isFinite(starting) ? 'Unavailable' : percent ? `${percentage.format(starting)}%` : dollars.format(starting)}
           </dd>
         </div>
       ))}

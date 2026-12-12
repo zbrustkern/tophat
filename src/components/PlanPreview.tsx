@@ -1,8 +1,6 @@
 import React from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { type EditorPlanType, plannerPaths, planHref } from '@/hooks/usePlanNavigation';
 import { ChevronRight, Trash2 } from 'lucide-react';
 import { IncomeChart } from '@/components/IncomeChart';
@@ -21,7 +19,6 @@ interface PlanPreviewProps {
 }
 
 const PlanPreview = ({ plan, onDelete }: PlanPreviewProps) => {
-  const router = useRouter();
   const { calculateIncomeData } = useIncomeCalculations();
   const { calculateSavingsData } = useSavingsCalculations();
   const { calculateCollegeData } = useCollegeCalculations();
@@ -103,24 +100,24 @@ const PlanPreview = ({ plan, onDelete }: PlanPreviewProps) => {
       const budgetData = calculateBudgetData(plan as BudgetPlan, settings, plans);
       return {
         chart: (
-          <div className="flex flex-col justify-center h-full bg-slate-50 rounded-lg border p-4 space-y-3">
-            <div className="flex justify-between items-end">
+          <div className="flex flex-col justify-center h-full bg-muted rounded-sm border p-3 space-y-3">
+            <div className="flex flex-wrap justify-between items-end gap-3">
               <div>
-                <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Annual Expenses</p>
-                <p className="text-xl font-bold text-slate-800">
+                <p className="text-sm font-medium text-muted-foreground">Annual Expenses</p>
+                <p className="text-xl font-semibold text-foreground tabular-nums">
                   {formatCurrency(budgetData.waterfall.annualCoreBudget)}
                 </p>
               </div>
               <div className="text-right">
-                <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Net Cash Flow</p>
-                <p className={`text-sm font-semibold ${budgetData.waterfall.netCashFlow >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                <p className="text-sm font-medium text-muted-foreground">Net Cash Flow</p>
+                <p className={`text-sm font-semibold ${budgetData.waterfall.netCashFlow >= 0 ? 'text-success' : 'text-error'}`}>
                   {formatCurrency(budgetData.waterfall.netCashFlow)}
                 </p>
               </div>
             </div>
-            <div className="w-full bg-slate-200 rounded-full h-2 mt-2">
+            <div className="w-full bg-secondary rounded-full h-2 mt-2">
               <div 
-                className={`h-2 rounded-full ${budgetData.waterfall.netCashFlow >= 0 ? 'bg-green-500' : 'bg-red-500'}`} 
+                className={`h-2 rounded-full ${budgetData.waterfall.netCashFlow >= 0 ? 'bg-success' : 'bg-error'}`}
                 style={{ width: `${Math.min(100, Math.max(5, (budgetData.waterfall.annualCoreBudget / (budgetData.waterfall.takeHome || 1)) * 100))}%` }}
               ></div>
             </div>
@@ -136,11 +133,11 @@ const PlanPreview = ({ plan, onDelete }: PlanPreviewProps) => {
       const { amounts, valid, benchmark, difference } = calculateRebalanceData(rebalancePlan);
       return {
         chart: (
-          <div className="flex h-full flex-col justify-center gap-3 rounded-sm border border-white/10 bg-slate-950 p-4 text-sm text-zinc-300">
-            <div>Growth benchmark <span className="float-right">{benchmark == null ? '—' : formatCurrency(benchmark)}</span></div>
-            <div>Above / below path <span className="float-right text-deco-gold">{difference == null ? '—' :
+          <div className="flex h-full flex-col justify-center gap-3 rounded-sm border bg-muted p-3 text-sm text-foreground">
+            <div>Growth benchmark <span className="block tabular-nums">{benchmark == null ? '—' : formatCurrency(benchmark)}</span></div>
+            <div>Above / below path <span className="block tabular-nums">{difference == null ? '—' :
               (difference > 0 ? '+' : '') + formatCurrency(difference)}</span></div>
-            <div>Cash <span className="float-right">{valid ? formatCurrency(amounts.cash) : '—'}</span></div>
+            <div>Cash <span className="block tabular-nums">{valid ? formatCurrency(amounts.cash) : '—'}</span></div>
           </div>
         ),
         mainValue: valid ? formatCurrency(amounts.total) : 'Check balances',
@@ -164,55 +161,48 @@ const PlanPreview = ({ plan, onDelete }: PlanPreviewProps) => {
   };
 
   return (
-    <Card 
-      className={`w-full relative group ${href ? 'cursor-pointer transition-shadow hover:shadow-lg' : ''}`}
-      onClick={href ? () => router.push(href) : undefined}
-    >
-
+    <Card className="w-full min-w-0">
       <CardHeader className="pb-2">
-        <div className="flex justify-between items-center">
-          <div>
-            <CardTitle className="text-lg">{plan.planName}</CardTitle>
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <CardTitle className="break-words text-lg">
+              {href ? (
+                <Link href={href} aria-label={`Open ${plan.planName}`}
+                  className="flex min-h-11 items-center justify-between gap-2 rounded-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
+                  <span className="min-w-0 break-words">{plan.planName}</span>
+                  <ChevronRight aria-hidden="true" className="h-5 w-5 shrink-0" />
+                </Link>
+              ) : plan.planName}
+            </CardTitle>
             <CardDescription className="text-sm">
               Last updated: {formatDate(plan.lastUpdated)}
             </CardDescription>
-            {plan.membership === 'variant' && <p className="text-xs text-muted-foreground">Saved variant</p>}
+            {plan.membership === 'variant' && <p className="text-sm text-muted-foreground">Saved variant</p>}
           </div>
-          <div className="flex items-center gap-1">
-            {onDelete && (
-              <button
-                onClick={handleDelete}
-                className="p-2 text-slate-300 hover:text-red-500 hover:bg-red-50 rounded-full transition-colors opacity-0 group-hover:opacity-100"
-                title="Delete Plan"
-              >
-                <Trash2 size={18} />
-              </button>
-            )}
-            {href && (
-              <Button variant="ghost" size="icon" asChild>
-                <Link href={href} onClick={event => event.stopPropagation()} aria-label={`Open ${plan.planName}`}>
-                  <ChevronRight className="h-5 w-5" />
-                </Link>
-              </Button>
-            )}
-          </div>
+          {onDelete && (
+            <button type="button" onClick={handleDelete} aria-label={`Delete ${plan.planName}`}
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              title="Delete Plan">
+              <Trash2 aria-hidden="true" size={18} />
+            </button>
+          )}
         </div>
       </CardHeader>
       <CardContent>
         {preview ? (
           <div className="space-y-4">
-            <div className="flex justify-between items-center gap-4">
-              <div>
-                <p className="text-2xl font-semibold">{preview.mainValue}</p>
+            <div className="flex flex-wrap justify-between items-start gap-4">
+              <div className="min-w-0 flex-1 basis-40">
+                <p className="text-2xl font-semibold tabular-nums">{preview.mainValue}</p>
                 <p className="text-sm text-muted-foreground">{preview.mainLabel}</p>
               </div>
-              <div className="text-right">
-                <p className="text-xl font-semibold">{preview.secondaryValue}</p>
+              <div className="min-w-0 flex-1 basis-40">
+                <p className="text-xl font-semibold tabular-nums">{preview.secondaryValue}</p>
                 <p className="text-sm text-muted-foreground">{preview.secondaryLabel}</p>
               </div>
             </div>
             {preview.message && <p className="text-sm text-muted-foreground">{preview.message}</p>}
-            {preview.chart && <div className="h-[100px] w-full">{preview.chart}</div>}
+            {preview.chart && <div className={plan.planType === 'budget' || plan.planType === 'rebalance' ? "min-h-[100px] w-full" : "h-[100px] w-full"}>{preview.chart}</div>}
           </div>
         ) : <p className="text-sm text-muted-foreground">No editor is available for this plan type.</p>}
       </CardContent>

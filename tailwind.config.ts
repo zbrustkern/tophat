@@ -59,19 +59,22 @@ const config = {
           DEFAULT: "hsl(var(--card))",
           foreground: "hsl(var(--card-foreground))",
         },
+        success: "hsl(var(--success))",
+        warning: "hsl(var(--warning))",
+        error: "hsl(var(--error))",
+        "primary-hover": "hsl(var(--primary-hover))",
+        "chart-baseline": "hsl(var(--chart-baseline))",
+        "chart-scenario": "hsl(var(--chart-scenario))",
         deco: {
-          gold: "#D4AF37",
-          brass: "#C5A059",
-          onyx: "#0A0A0A",
-        }
-      },
-      backgroundImage: {
-        'deco-pattern': "linear-gradient(45deg, rgba(212,175,55,0.03) 25%, transparent 25%, transparent 75%, rgba(212,175,55,0.03) 75%, rgba(212,175,55,0.03)), linear-gradient(45deg, rgba(212,175,55,0.03) 25%, transparent 25%, transparent 75%, rgba(212,175,55,0.03) 75%, rgba(212,175,55,0.03))",
+          gold: "hsl(var(--primary))",
+          brass: "hsl(var(--brass))",
+          onyx: "hsl(var(--background))",
+        },
       },
       borderRadius: {
         lg: "var(--radius)",
         md: "calc(var(--radius) - 2px)",
-        sm: "calc(var(--radius) - 4px)",
+        sm: "calc(var(--radius) - 2px)",
       },
       keyframes: {
         "accordion-down": {

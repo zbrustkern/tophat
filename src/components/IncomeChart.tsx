@@ -1,5 +1,7 @@
 "use client"
- 
+
+import { ChartValues } from '@/components/ChartValues';
+
 import { Bar, CartesianGrid, XAxis, YAxis, Line, ComposedChart } from "recharts"
 import { IncomeChartData } from '@/types/chart';
 
@@ -21,20 +23,20 @@ interface IncomeChartProps {
 export function IncomeChart({ chartData, secondaryChartData, isThumbnail = false }: IncomeChartProps) {
     const chartConfig = {
       balance: {
-        label: "Balance",
-        color: "#2563eb",
+        label: secondaryChartData ? "Starting balance (dashed)" : "Balance",
+        color: "hsl(var(--chart-baseline))",
       },
       conservativeIncome: {
-        label: "Annual Gross Retirement Income",
-        color: "#60a5fa",
+        label: "Annual gross income",
+        color: "hsl(var(--success))",
       },
       secondaryBalance: {
-        label: "Comparison Balance",
-        color: "#93c5fd",
+        label: "What if (solid)",
+        color: "hsl(var(--chart-scenario))",
       },
       secondaryConservativeIncome: {
-        label: "Comparison Annual Gross Income",
-        color: "#bfdbfe",
+        label: "What-if annual gross income",
+        color: "hsl(var(--warning))",
       },
     } satisfies ChartConfig
 
@@ -51,8 +53,13 @@ export function IncomeChart({ chartData, secondaryChartData, isThumbnail = false
     // For thumbnails, we'll use a subset of the data
     const thumbnailData = isThumbnail ? mergedData.filter((_, index) => index % 5 === 0 || index === mergedData.length - 1) : mergedData;
 
+    const columns = (Object.keys(chartConfig) as (keyof typeof chartConfig)[])
+      .filter(key => mergedData.some(point => point[key] != null))
+      .map(key => ({ key, label: chartConfig[key].label }));
+
     return (
-        <ChartContainer config={chartConfig} className={isThumbnail ? "h-[100px] w-full" : "h-[250px] w-full sm:h-[340px]"}>
+      <>
+        <ChartContainer config={chartConfig} role="img" aria-label={`Income projection by year in dollars${secondaryChartData ? ', starting point dashed and what if solid' : ''}`} className={isThumbnail ? "h-[100px] w-full" : "h-[250px] w-full sm:h-[340px]"}>
             <ComposedChart data={thumbnailData}>
               <CartesianGrid vertical={false} strokeDasharray="3 3" />
               <XAxis
@@ -62,14 +69,14 @@ export function IncomeChart({ chartData, secondaryChartData, isThumbnail = false
                 axisLine={false}
                 hide={isThumbnail}
               />
-              <YAxis 
-                yAxisId="left" 
+              <YAxis width={48}
+                yAxisId="left"
                 tickFormatter={value => '$' + Number(value).toLocaleString('en-US', { notation: 'compact' })}
                 hide={isThumbnail}
               />
-              <YAxis 
-                yAxisId="right" 
-                orientation="right" 
+              <YAxis width={48}
+                yAxisId="right"
+                orientation="right"
                 tickFormatter={value => '$' + Number(value).toLocaleString('en-US', { notation: 'compact' })}
                 hide={isThumbnail}
               />
@@ -79,41 +86,43 @@ export function IncomeChart({ chartData, secondaryChartData, isThumbnail = false
                   <ChartLegend content={<ChartLegendContent className="flex-wrap gap-x-3 gap-y-1" />} />
                 </>
               )}
-              <Line
-                type="monotone" 
-                dataKey="balance" 
+              <Line isAnimationActive={false}
+                type="monotone"
+                dataKey="balance"
+                strokeDasharray={secondaryChartData ? "6 4" : undefined}
                 stroke="var(--color-balance)"
-                strokeWidth={2} 
-                yAxisId="left" 
+                strokeWidth={2}
+                yAxisId="left"
                 dot={false}
               />
               {secondaryChartData && (
-                <Line
-                  type="monotone" 
-                  dataKey="secondaryBalance" 
+                <Line isAnimationActive={false}
+                  type="monotone"
+                  dataKey="secondaryBalance"
                   stroke="var(--color-secondaryBalance)"
-                  strokeWidth={2} 
-                  strokeDasharray="5 5"
-                  yAxisId="left" 
+                  strokeWidth={3}
+                  yAxisId="left"
                   dot={false}
                 />
               )}
               {secondaryChartData && (
-                <Bar 
-                  dataKey="secondaryConservativeIncome" 
-                  fill="var(--color-secondaryConservativeIncome)" 
-                  radius={4} 
-                  yAxisId="right" 
+                <Bar isAnimationActive={false}
+                  dataKey="secondaryConservativeIncome"
+                  fill="var(--color-secondaryConservativeIncome)"
+                  radius={4}
+                  yAxisId="right"
                   fillOpacity={0.6}
                 />
               )}
-              <Bar 
-                dataKey="conservativeIncome" 
-                fill="var(--color-conservativeIncome)" 
-                radius={4} 
-                yAxisId="right" 
+              <Bar isAnimationActive={false}
+                dataKey="conservativeIncome"
+                fill="var(--color-conservativeIncome)"
+                radius={4}
+                yAxisId="right"
               />
             </ComposedChart>
         </ChartContainer>
+        {!isThumbnail && <ChartValues rows={mergedData} columns={columns} period={p => p.year} periodLabel="Year" />}
+      </>
     )
 }

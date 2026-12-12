@@ -56,6 +56,6 @@ sprints:
     updated: "2026-12-12T19:49:21+00:00"
   - id: SPRINT-0012
     title: See the cost today and the result later
-    status: planned
+    status: in-progress
     created: "2026-12-12T19:39:41+00:00"
-    updated: "2026-12-12T19:39:41+00:00"
+    updated: "2026-12-12T19:49:21+00:00"

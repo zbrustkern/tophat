@@ -1,6 +1,6 @@
 # Sprint 0012 · See the cost today and the result later
 
-Planned · December 12, 2026 · Codex review of staging `a85718a` · Final design pass for this release
+Implementation and review · December 12, 2026 · Codex review of staging `a85718a` · Final design pass for this release
 
 ## Pyramid Index
 
@@ -42,8 +42,8 @@ Start with [global CSS](../../src/app/globals.css), [Tailwind](../../tailwind.co
 
 ## Definition of done
 
-- [ ] Guest Quick Start accepts annual $100,000, shows $8,333.33 monthly when idle and returns to exactly $100,000 after repeated toggles. A deliberate monthly edit of $8,333.33 means $99,999.96 annually. An untouched field must preserve the original. Check the same distinction in Savings.
-- [ ] College at ages 8 to 18, $0 opening, 0% return and $60,000 enrollment-year goal shows $12,000 at $100/month. Changing to $500 shows **$400 more each month, $48,000 more at enrollment, goal met**. The original stays at $12,000. Confirm no change at $100, a $60,000 gap at $0, a $36,000 excess at $800 and a working Reset. No comparison writes.
+- [x] Guest Quick Start accepts annual $100,000, shows $8,333.33 monthly when idle and returns to exactly $100,000 after repeated toggles. A deliberate monthly edit of $8,333.33 means $99,999.96 annually. An untouched field must preserve the original. Check the same distinction in Savings.
+- [x] College at ages 8 to 18, $0 opening, 0% return and $60,000 enrollment-year goal shows $12,000 at $100/month. Changing to $500 shows **$400 more each month, $48,000 more at enrollment, goal met**. The original stays at $12,000. Confirm no change at $100, a $60,000 gap at $0, a $36,000 excess at $800 and a working Reset. No comparison writes.
 - [ ] At 390 × 844 the active amount and answer fit together without scrolling past assumptions. Verify at 320, 390, 768 and 1440 px, with long names, large balances, a phone keyboard, 200% text and 400% browser zoom. Check focus order, dialog focus return, reduced motion, keyboard actions, contrast and charts without hover or color using the [review checklist](../design-system.md#review-checklist).
 - [ ] Test loading, failure and retry without lost edits. Repeat the staging demo and signed-in adoption checks in the [release plan](ROADMAP.md#release-coordination). Include narrow and wide after screenshots and regression tests. Keep financial calculations and original documents unchanged.
 - [ ] Ask a first-time tester to start from pay alone, compare the two College deposits and reset. Record their explanation of today’s cost, the later outcome and what was saved. Record any untested states separately.
@@ -51,3 +51,20 @@ Start with [global CSS](../../src/app/globals.css), [Tailwind](../../tailwind.co
 ## Dependencies and risks
 
 Apply the guide to all intervening work. Schedule this pass after the Sprint 0011 research review. An optional strategy interface needs its own decision and need not block this sprint. Shared styling changes can regress older tools, so review each group before moving on. Do not change the financial model to make a result easier to display.
+
+## Design verification · December 12
+
+[Phone after](evidence/SPRINT-0012/college-after-390.png) · [Desktop after](evidence/SPRINT-0012/college-after-1440.png)
+
+The guest fixture now pairs the projected amount and deposit before assumptions. Chrome measured the top of the live summary and exact field from the document origin, in CSS pixels. The original positions above refer to the old result and field.
+
+| Width | Summary | Monthly deposit |
+| --- | ---: | ---: |
+| 320 | 228 | 406 |
+| 390 | 233 | 391 |
+| 768 | 239 | 260 |
+| 1440 | 183 | 204 |
+
+- The 14 guest and demo states fit at all four widths in the local build. The long-name, $1.5M College comparison fit at both normal and doubled root text size. The 320 px viewport exercises reflow equivalent to a 1280 px window at 400%. A simulated 390 × 450 visible area kept the College answer and input together. Menu and sign-in returned keyboard focus on Escape. The expandable chart table exposed the ending balance without hover.
+- At 390 px Income's savings rate and answer began at about 462 and 550 px. Savings' monthly goal and answer began at about 404 and 492 px. The retirement forms reuse the existing calculation results and show changes per month. A guest's preview retains the original pay when a period conversion would lose precision.
+- **Still needs human validation.** Use a physical phone keyboard, an actual screen reader and browser zoom controls. Have someone new start with pay alone, change the College deposit from $100 to $500, then reset. Ask them what they would spend now, what they expect later and which data changed. Record their own interpretation before offering hints. Chrome automation cannot establish comprehension.

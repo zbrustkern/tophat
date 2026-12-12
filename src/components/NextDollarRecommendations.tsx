@@ -8,8 +8,8 @@ import { wrapperNames } from './ContributionPolicyFields';
 
 const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 const money = (amount: number) => dollars.format(amount);
-const field = 'min-w-0 w-full min-h-11 rounded-sm border border-white/30 bg-[#171B1C] px-3 text-base text-zinc-100';
-const button = 'min-h-11 max-w-full rounded-sm border border-deco-gold/40 px-3 text-deco-gold hover:bg-deco-gold/10 disabled:opacity-40';
+const field = 'min-w-0 w-full min-h-11 rounded-sm border border-input bg-secondary px-3 text-base text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
+const button = 'min-h-11 min-w-11 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary max-w-full rounded-sm border border-input px-3 text-primary hover:bg-primary/10 disabled:opacity-40';
 const check = 'flex min-h-11 items-center gap-3';
 const start: Preview = { confirmed: false, priorities: [] };
 const kinds = { goal: 'Goal', debt: 'Extra debt payment', liquidity: 'Cash buffer', account: 'Portfolio deposit', payroll: 'Payroll contribution' };
@@ -60,11 +60,11 @@ function Destination({ facts, p, edit }: { facts: NextDollarFacts; p: Priority; 
       {(wrapper === '529' || (retirementAccount && !viaPayroll)) && <Amount label="Annual room after commitments ($)" value={p.room} change={room => edit({ room })}/>}
     </div>
     {retirementAccount && !viaPayroll && <p>Bank transfers use take-home cash. No deduction or employer match is assumed.</p>}
-    {goal && <p className="text-zinc-300">{job
+    {goal && <p className="text-muted-foreground">{job
       ? 'The chosen paycheck and its existing match count automatically. Enter only additional confirmed funding.'
       : 'Enter other funding already covered by pay or bills, including any match. Exclude adopted deposits shown in the schedule. Use 0 if none. Planned amounts alone do not count.'}</p>}
     {job && <>
-      <p className="text-zinc-300">{job.preTax ? 'Pre-tax' : 'After-tax'} payroll · {money(job.annualScheduled / 12)}/mo scheduled ({money(job.annualScheduled)}/year). {job.rate && job.limit
+      <p className="text-muted-foreground">{job.preTax ? 'Pre-tax' : 'After-tax'} payroll · {money(job.annualScheduled / 12)}/mo scheduled ({money(job.annualScheduled)}/year). {job.rate && job.limit
         ? 'Match assumption · ' + Number((job.rate * 100).toFixed(3)) + '% up to ' + Number((job.limit * 100).toFixed(3)) + '% of pay.'
         : 'No employer match assumed.'}</p>
       {!!job.rate && <label className={check}><input type="checkbox" checked={!!p.matchOnly} onChange={e => edit({ matchOnly: e.target.checked })}/>Stop at the remaining match threshold</label>}
@@ -92,23 +92,23 @@ export function NextDollarRecommendations({ facts, onReview }: {
     set({ priorities: rows });
   }
 
-  return <section aria-labelledby="next-dollar" className="scroll-mt-40 min-w-0 space-y-4 rounded-sm border border-deco-gold/40 bg-card p-4 text-sm text-zinc-100 tabular-nums sm:p-6 [overflow-wrap:anywhere]">
+  return <section aria-labelledby="next-dollar" className="scroll-mt-40 min-w-0 space-y-4 rounded-sm border border-primary/40 bg-card p-4 text-sm text-foreground tabular-nums sm:p-6 [overflow-wrap:anywhere]">
     <header className="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h2 id="next-dollar" className="font-display text-2xl font-semibold">Next Dollar</h2>
-        <p className="mt-1 text-zinc-300">Try a monthly plan in your priority order. Nothing is saved or transferred.</p>
+        <p className="mt-1 text-muted-foreground">Try a monthly plan in your priority order. Nothing is saved or transferred.</p>
       </div>
       {(input.confirmed || priorities.length > 0) && <button className={button} onClick={() => setInput(start)}>Reset preview</button>}
     </header>
-    {result.capacity === null ? <div role="status" className="space-y-1 text-amber-200">
+    {result.capacity === null ? <div role="status" className="space-y-1 text-warning">
       {result.blockers.map((reason, i) => <p key={i}>{reason}</p>)}
       <p>Review your budget and household selections before comparing uses.</p>
     </div> : <>
       <div className="flex flex-wrap justify-between gap-3 border-y border-white/15 py-4">
-        <div><p className="text-zinc-300">Monthly surplus after bills</p><p className="text-xl font-semibold text-deco-gold">{money(result.capacity)}</p></div>
-        {result.left !== null && <div aria-live="polite"><p className="text-zinc-300">Still available each month</p><p className="text-xl font-semibold">{money(result.left)}</p></div>}
+        <div><p className="text-muted-foreground">Monthly surplus after bills</p><p className="text-xl font-semibold text-primary">{money(result.capacity)}</p></div>
+        {result.left !== null && <div aria-live="polite"><p className="text-muted-foreground">Still available each month</p><p className="text-xl font-semibold">{money(result.left)}</p></div>}
       </div>
-      <p className="text-zinc-300">{facts.incomeSource} · {money(facts.annualSurplus)} annual surplus divided by 12, rounded down to cents.</p>
+      <p className="text-muted-foreground">{facts.incomeSource} · {money(facts.annualSurplus)} annual surplus divided by 12, rounded down to cents.</p>
       <label className={check}><input type="checkbox" checked={input.confirmed} onChange={e => set({ confirmed: e.target.checked })}/>
         I’ve checked take-home pay, bills and existing commitments for this preview.</label>
       {input.confirmed && <>
@@ -121,9 +121,9 @@ export function NextDollarRecommendations({ facts, onReview }: {
               (kind === 'account' ? facts.accounts.length > 0 : kind === 'payroll' ? facts.jobs.length > 0 : true) &&
               <button key={kind} className={button} onClick={() => add({ kind })}>{kinds[kind]}</button>)}
           </div>
-          {facts.accountIssues.map((issue, i) => <p key={i} className="text-amber-200">{issue}</p>)}
-          {facts.goals.map(g => g.issue && <p key={g.id} className="text-amber-200">{g.name} · {g.issue}</p>)}
-          <p className="text-zinc-300">Each ready priority uses the cash left by those above it. Incomplete priorities are skipped. Use each account and paycheck once.</p>
+          {facts.accountIssues.map((issue, i) => <p key={i} className="text-warning">{issue}</p>)}
+          {facts.goals.map(g => g.issue && <p key={g.id} className="text-warning">{g.name} · {g.issue}</p>)}
+          <p className="text-muted-foreground">Each ready priority uses the cash left by those above it. Incomplete priorities are skipped. Use each account and paycheck once.</p>
         </div>
         {payroll && <div className="grid gap-3 border-t border-white/15 pt-4 sm:grid-cols-2">
           <Amount label="Combined annual employee ceiling ($)" value={input.payrollCeiling} change={payrollCeiling => set({ payrollCeiling })}/>
@@ -137,7 +137,7 @@ export function NextDollarRecommendations({ facts, onReview }: {
           const proposal = row && 'proposal' in row ? row.proposal : null;
           const mix = proposal?.allocation?.changes;
           const title = facts.goals.find(g => g.id === p.goalId)?.name ?? kinds[p.kind];
-          return <article key={p.proposalId} className="min-w-0 space-y-3 rounded-sm border border-white/20 bg-black/15 p-3 sm:p-4">
+          return <article key={p.proposalId} className="min-w-0 space-y-3 rounded-sm border border-input bg-background p-3 sm:p-4">
             <header className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-display text-lg">{i + 1}. {title}</h3>
               <div className="flex flex-wrap gap-1">
@@ -147,12 +147,12 @@ export function NextDollarRecommendations({ facts, onReview }: {
               </div>
             </header>
             <Destination p={p} facts={facts} edit={patch => set({ priorities: priorities.map((r,n) => n === i ? { ...r, ...patch } : r) })}/>
-            {row && 'issue' in row && <p className="text-amber-200" role="status">{row.issue}</p>}
+            {row && 'issue' in row && <p className="text-warning" role="status">{row.issue}</p>}
             {proposal && <>
-              <dl className="grid grid-cols-2 gap-3 border-t border-white/20 pt-3 lg:grid-cols-4">
+              <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-input pt-3 lg:grid-cols-4">
                 {Object.entries({ 'Take-home cost': proposal.cost, 'Gross contribution': proposal.gross,
                   'Estimated tax savings': proposal.tax, 'Employer match': proposal.match }).map(([label, value]) =>
-                  <div key={label}><dt className="text-zinc-300">{label}</dt><dd className="text-lg font-semibold text-deco-gold">{money(value)}/mo</dd></div>)}
+                  <div key={label}><dt className="text-muted-foreground">{label}</dt><dd className="text-lg font-semibold text-primary">{money(value)}/mo</dd></div>)}
               </dl>
               <p>{p.kind === 'goal' ? 'Monthly funding gap' : 'Monthly request'} · {money(proposal.gap)} → {money(proposal.unmet)} remaining.
                 {proposal.annualRoom !== undefined && ' Annual room before this priority · ' + money(proposal.annualRoom) + '.'}</p>
@@ -162,7 +162,7 @@ export function NextDollarRecommendations({ facts, onReview }: {
                 const single = nextDollar(facts, { ...input, priorities: [p] }, proposal.gross).outcomes[0];
                 if (single && 'proposal' in single) onReview(p, single.proposal, title, input.marginalRate, input.payrollCeiling);
               }}>Review this change</button>}
-              {mix && <div className="space-y-1 text-zinc-300">
+              {mix && <div className="space-y-1 text-muted-foreground">
                 <p>Portfolio preview · gross deposit only, excluding any employer match</p>
                 <p>{Object.entries(labels).map(([key, label]) => label + ' ' + money(mix[key as keyof typeof mix])).join(' · ')}</p>
                 {!!proposal.allocation?.floorShortfall && <p>Protected cash still short by {money(proposal.allocation.floorShortfall)}.</p>}

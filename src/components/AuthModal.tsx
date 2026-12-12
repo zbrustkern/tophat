@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -37,9 +37,37 @@ export function AuthModal({ isOpen, onClose, defaultTab = 'signin' }: AuthModalP
   const [showPromoField, setShowPromoField] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  
+
   const { setRole } = useAuth();
   const { toast } = useToast();
+
+  const dialog = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!isOpen) return;
+    const previous = document.activeElement as HTMLElement | null;
+    const root = dialog.current;
+    root?.querySelector<HTMLElement>('button')?.focus();
+    function handleKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
+      }
+      if (event.key !== 'Tab' || !root) return;
+      const controls = Array.from(root.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), [tabindex="0"]'));
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault(); last?.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault(); first?.focus();
+      }
+    }
+    root?.addEventListener('keydown', handleKey);
+    return () => {
+      root?.removeEventListener('keydown', handleKey);
+      previous?.focus();
+    };
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -93,7 +121,7 @@ export function AuthModal({ isOpen, onClose, defaultTab = 'signin' }: AuthModalP
           try {
             const functions = getFunctions();
             const redeemFn = httpsCallable<{ code: string }, { success: boolean; message: string; roleGranted?: string }>(
-              functions, 
+              functions,
               'redeem_license_code'
             );
             const res = await redeemFn({ code: promoCode.trim().toUpperCase() });
@@ -123,45 +151,48 @@ export function AuthModal({ isOpen, onClose, defaultTab = 'signin' }: AuthModalP
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
-      <Card className="w-full max-w-md bg-slate-950 border border-deco-gold/30 shadow-2xl rounded-sm text-foreground relative">
-        <button 
+      <Card ref={dialog} role="dialog" aria-modal="true" aria-labelledby="auth-title" className="w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto bg-card border border-border rounded-md text-foreground relative">
+        <button
           onClick={onClose}
-          className="absolute right-3 top-3 text-muted-foreground hover:text-white p-1 rounded-sm transition-colors"
+          aria-label="Close sign in"
+          className="absolute right-2 top-2 flex min-h-11 min-w-11 items-center justify-center text-muted-foreground hover:text-foreground rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
         >
           <X className="h-4 w-4" />
         </button>
 
-        <CardHeader className="border-b border-white/10 pb-4">
+        <CardHeader className="border-b border-border pb-4 pr-14">
           <div className="flex items-center gap-2 mb-1">
             <img src="/tophat_logo.png" width={32} height={32} alt="Logo" />
-            <CardTitle className="text-xl font-display uppercase tracking-widest text-deco-gold">
+            <CardTitle id="auth-title" className="text-xl font-display text-foreground">
               Tophat Financial
             </CardTitle>
           </div>
-          <CardDescription className="text-xs text-muted-foreground font-light">
+          <CardDescription className="text-sm text-muted-foreground font-light">
             {activeTab === 'signin' ? "Sign in to access your wealth planning dashboard." : "Create an account to build your financial master plan."}
           </CardDescription>
         </CardHeader>
 
         <CardContent className="pt-6 space-y-6">
           {/* Tab Switcher */}
-          <div className="grid grid-cols-2 p-1 bg-slate-900 rounded-sm border border-white/10">
+          <div role="group" aria-label="Account access" className="grid grid-cols-2 p-1 bg-secondary rounded border border-border">
             <button
+              aria-pressed={activeTab === 'signin'}
               onClick={() => { setActiveTab('signin'); setErrorMsg(null); }}
-              className={`py-1.5 text-xs font-display uppercase tracking-wider font-semibold rounded-xs transition-colors ${
-                activeTab === 'signin' 
-                  ? 'bg-deco-gold text-slate-950 shadow-sm' 
-                  : 'text-muted-foreground hover:text-white'
+              className={`min-h-11 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary py-2 text-sm font-sans font-semibold rounded-xs transition-colors ${
+                activeTab === 'signin'
+                  ? 'bg-primary text-primary-foreground shadow-sm'
+                  : 'text-muted-foreground hover:text-foreground'
               }`}
             >
               Sign In
             </button>
             <button
+              aria-pressed={activeTab === 'signup'}
               onClick={() => { setActiveTab('signup'); setErrorMsg(null); }}
-              className={`py-1.5 text-xs font-display uppercase tracking-wider font-semibold rounded-xs transition-colors ${
-                activeTab === 'signup' 
-                  ? 'bg-deco-gold text-slate-950 shadow-sm' 
-                  : 'text-muted-foreground hover:text-white'
+              className={`min-h-11 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary py-2 text-sm font-sans font-semibold rounded-xs transition-colors ${
+                activeTab === 'signup'
+                  ? 'bg-primary text-primary-foreground shadow-sm'
+                  : 'text-muted-foreground hover:text-foreground'
               }`}
             >
               Create Account
@@ -174,14 +205,14 @@ export function AuthModal({ isOpen, onClose, defaultTab = 'signin' }: AuthModalP
             variant="outline"
             onClick={handleGoogleSignIn}
             disabled={loading}
-            className="w-full bg-slate-900 border-white/20 hover:bg-slate-800 text-white font-display text-xs tracking-wider uppercase h-10"
+            className="w-full bg-secondary border-input hover:bg-secondary text-foreground font-display text-sm tracking-wider uppercase min-h-11"
           >
             <GoogleIcon /> Continue with Google
           </Button>
 
           <div className="relative flex items-center justify-center">
             <div className="border-t border-white/10 w-full"></div>
-            <span className="bg-slate-950 px-3 text-[10px] font-display uppercase tracking-widest text-muted-foreground shrink-0">
+            <span className="bg-secondary px-3 text-sm font-sans text-muted-foreground shrink-0">
               Or with Email
             </span>
             <div className="border-t border-white/10 w-full"></div>
@@ -190,30 +221,32 @@ export function AuthModal({ isOpen, onClose, defaultTab = 'signin' }: AuthModalP
           {/* Email / Password Form */}
           <form onSubmit={handleEmailSubmit} className="space-y-4">
             <div className="space-y-1.5">
-              <Label className="text-[10px] font-display uppercase tracking-widest text-muted-foreground flex items-center gap-1">
+              <Label htmlFor="auth-email" className="text-sm font-sans text-muted-foreground flex items-center gap-1">
                 <Mail className="h-3 w-3" /> Email Address
               </Label>
               <Input
+                id="auth-email" autoComplete="email"
                 type="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
-                className="bg-slate-900 border-white/20 text-white font-sans text-xs focus:border-deco-gold"
+                className="bg-secondary border-input text-foreground font-sans text-base focus:border-primary"
               />
             </div>
 
             <div className="space-y-1.5">
-              <Label className="text-[10px] font-display uppercase tracking-widest text-muted-foreground flex items-center gap-1">
+              <Label htmlFor="auth-password" className="text-sm font-sans text-muted-foreground flex items-center gap-1">
                 <Lock className="h-3 w-3" /> Password
               </Label>
               <Input
+                id="auth-password" autoComplete={activeTab === 'signin' ? 'current-password' : 'new-password'}
                 type="password"
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="bg-slate-900 border-white/20 text-white font-sans text-xs focus:border-deco-gold"
+                className="bg-secondary border-input text-foreground font-sans text-base focus:border-primary"
               />
             </div>
 
@@ -224,21 +257,22 @@ export function AuthModal({ isOpen, onClose, defaultTab = 'signin' }: AuthModalP
                   <button
                     type="button"
                     onClick={() => setShowPromoField(true)}
-                    className="text-[11px] text-deco-gold hover:underline font-display uppercase tracking-wider flex items-center gap-1"
+                    className="min-h-11 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary text-sm text-primary hover:underline font-sans flex items-center gap-1"
                   >
                     <KeyRound className="h-3 w-3" /> Have a promo or access code?
                   </button>
                 ) : (
-                  <div className="space-y-1.5 p-3 bg-slate-900/90 border border-deco-gold/30 rounded-sm animate-in fade-in">
-                    <Label className="text-[10px] font-display uppercase tracking-widest text-deco-gold flex items-center gap-1">
+                  <div className="space-y-1.5 p-3 bg-secondary border border-primary/30 rounded-sm animate-in fade-in">
+                    <Label htmlFor="auth-promo" className="text-sm font-sans text-primary flex items-center gap-1">
                       <KeyRound className="h-3 w-3" /> Promo / License Key
                     </Label>
                     <Input
                       type="text"
+                      id="auth-promo"
                       value={promoCode}
                       onChange={(e) => setPromoCode(e.target.value)}
                       placeholder="TOPHAT-PRO-2026"
-                      className="bg-slate-950 border-white/20 text-white font-mono text-xs uppercase focus:border-deco-gold"
+                      className="bg-secondary border-input text-foreground font-mono text-base uppercase focus:border-primary"
                     />
                   </div>
                 )}
@@ -246,8 +280,8 @@ export function AuthModal({ isOpen, onClose, defaultTab = 'signin' }: AuthModalP
             )}
 
             {errorMsg && (
-              <div className="p-3 bg-rose-500/10 border border-rose-500/30 rounded-sm text-rose-300 text-xs flex items-center gap-2">
-                <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
+              <div role="alert" className="p-3 bg-card border border-error rounded-sm text-error text-sm flex items-center gap-2">
+                <AlertCircle className="h-4 w-4 shrink-0 text-error" />
                 <span>{errorMsg}</span>
               </div>
             )}
@@ -255,7 +289,7 @@ export function AuthModal({ isOpen, onClose, defaultTab = 'signin' }: AuthModalP
             <Button
               type="submit"
               disabled={loading}
-              className="w-full bg-deco-gold hover:bg-deco-brass text-slate-950 font-display uppercase tracking-widest text-xs font-semibold h-10 shadow-lg shadow-deco-gold/10"
+              className="w-full bg-primary hover:bg-primary/90 text-primary-foreground font-sans text-sm font-semibold min-h-11"
             >
               {loading ? "Processing..." : activeTab === 'signin' ? "Sign In" : "Create Account & Unlock"}
             </Button>

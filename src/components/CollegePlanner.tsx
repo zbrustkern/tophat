@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { CollegeDetails, CollegePlan } from '@/types/chart';
 import { useAuth } from '@/contexts/AuthContext';
 import { usePlans } from '@/contexts/PlansContext';
@@ -16,9 +16,12 @@ import { Label } from '@/components/ui/label';
 
 const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 0, maximumFractionDigits: 2 });
 const percent = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 4 });
-const card = 'min-w-0 rounded-sm border border-deco-gold/25 bg-card/90 shadow-lg';
+const card = 'min-w-0 rounded-sm border border-border bg-card';
 const caption = 'font-display text-xs uppercase tracking-widest text-muted-foreground';
-const goldButton = 'bg-deco-gold text-slate-950 hover:bg-deco-brass';
+function difference(delta: number, period: string) {
+  if (Math.abs(delta) < .005) return `No change ${period}`;
+  return `${currency.format(Math.abs(delta))} ${delta > 0 ? 'more' : 'less'} ${period}`;
+}
 const dateLabel = (iso: string) => new Date(iso + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 
 type Result = ReturnType<typeof calculateCollegeData>;
@@ -41,7 +44,7 @@ function AmountField({ name, label, value, onChange, disabled = false, scale = 1
   const display = value !== undefined && Number.isFinite(value) ? Number((value * scale).toPrecision(15)) : '';
   return <div className="grid min-w-0 gap-1.5">
     <Label htmlFor={name} className="text-sm">{label}</Label>
-    <Input id={name} name={name} type="number" step="any" disabled={disabled} value={display}
+    <Input id={name} name={name} type="number" inputMode="decimal" step="any" disabled={disabled} value={display}
       onChange={e => onChange(name, e.target.value === '' ? NaN : e.target.valueAsNumber / scale)} />
   </div>;
 }
@@ -67,7 +70,7 @@ function ComparisonTable({ base, other, start, changed }: { base: Result; other:
     rows.push({ label: 'Tuition inflation', a: start.details.tuitionInflationRate ?? 0.05,
       b: changed.details.tuitionInflationRate ?? 0.05, format: percent.format });
   }
-  return <table className="w-full table-fixed text-left text-xs leading-snug sm:text-sm">
+  return <div className="college-detail"><table className="w-full table-fixed text-left text-sm leading-snug">
     <caption className="sr-only">Starting point and what-if outcomes at enrollment</caption>
     <thead className="text-muted-foreground"><tr>
       <th className="w-[34%] py-2 pr-1 font-normal" scope="col">Measure</th>
@@ -78,13 +81,13 @@ function ComparisonTable({ base, other, start, changed }: { base: Result; other:
       const sign = delta === null || format(Math.abs(delta)) === format(0) ? '' : delta > 0 ? '+' : '−';
       return <tr key={label} className="border-t border-white/10">
         <th scope="row" className="py-3 pr-2 font-medium">{label}</th>
-        <td className="break-words px-1 text-right tabular-nums">{a === null ? 'Due now' : format(a)}</td>
-        <td className="break-words px-1 text-right tabular-nums">{b === null ? 'Due now' : format(b)}</td>
-        <td className="break-words px-1 text-right font-semibold tabular-nums text-deco-gold">{delta === null ? '—'
+        <td data-heading="Starting point" className="break-words px-1 text-right tabular-nums">{a === null ? 'Due now' : format(a)}</td>
+        <td data-heading="What if" className="break-words px-1 text-right tabular-nums">{b === null ? 'Due now' : format(b)}</td>
+        <td data-heading="Change" className="break-words px-1 text-right font-semibold tabular-nums text-deco-gold">{delta === null ? '—'
           : format === percent.format ? `${sign}${Number((Math.abs(delta) * 100).toFixed(4))} pp` : sign + format(Math.abs(delta))}</td>
       </tr>;
     })}</tbody>
-  </table>;
+  </table></div>;
 }
 
 interface Comparison {
@@ -104,6 +107,19 @@ export default function CollegePlanner({ planId }: { planId: string | null }) {
   const [edits, setEdits] = useState<CollegePlan | null>(null);
   const [comparison, setComparison] = useState<Comparison | null>(null);
   const [showResult, setShowResult] = useState(Boolean(saved));
+  const comparing = !!comparison;
+  const summary = useRef<HTMLElement>(null);
+  const tryButton = useRef<HTMLButtonElement>(null);
+  const returning = useRef(false);
+  useEffect(() => {
+    if (comparing) {
+      summary.current?.focus({ preventScroll: true });
+      summary.current?.scrollIntoView?.({ block: 'start' });
+    } else if (returning.current) {
+      tryButton.current?.focus();
+      returning.current = false;
+    }
+  }, [comparing]);
   const savePending = useRef(false);
   const [saveError, setSaveError] = useState('');
   const [saveNotice, setSaveNotice] = useState('');
@@ -163,6 +179,7 @@ export default function CollegePlanner({ planId }: { planId: string | null }) {
 
   function exit() {
     if (!window.confirm('Exit comparison and discard this local test?')) return;
+    returning.current = true;
     setComparison(null);
     setSaveError('');
     setSaveNotice('');
@@ -209,19 +226,68 @@ export default function CollegePlanner({ planId }: { planId: string | null }) {
     <AmountField name={name} label={label} value={value} disabled={disabled || loading}
       scale={scale} onChange={(key, n) => patch({ [key]: n })} />;
 
-  return <main className="mx-auto w-full max-w-6xl pb-8">
+  const excess = result.enrollmentBalance - result.projectedTarget;
+  const baseMonthly = comparison?.base.calculatedMonthlyContribution ?? 0;
+  const rangeMax = Math.max(1000, Math.ceil(baseMonthly / 500) * 1000, Math.ceil(result.plannedMonthlyContribution));
+  const dueNow = reverse && result.requiredMonthlyContribution === null;
+
+  return <main className="mx-auto w-full max-w-6xl pb-8 [overflow-wrap:anywhere]">
     <PlanSelector planType="college" currentPlanId={planId} basePath="/college" />
-    <header className="mb-5 border-b border-deco-gold/30 pb-5">
-      <h1 className="font-display text-3xl font-semibold tracking-wide text-deco-gold sm:text-4xl">College Savings Planner</h1>
-      <p className="mt-1.5 max-w-2xl text-sm text-muted-foreground">Project your 529 balance at enrollment or find the monthly deposit needed for a target.</p>
+    <header className="mb-3">
+      <h1 className="font-display text-2xl font-semibold sm:text-3xl">{comparison ? 'College · Try a change' : 'College Savings Planner'}</h1>
+      {!comparison && <p className="mt-1 text-sm text-muted-foreground">Estimate your balance at enrollment or find the monthly deposit needed for a target.</p>}
     </header>
 
-    {comparison && <section className="mb-4 flex flex-wrap items-center justify-between gap-3 border-l-2 border-deco-gold bg-deco-gold/10 p-4">
-      <div><h2 className="font-display text-lg font-semibold">Try a change</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Your starting point is fixed. This unsaved test ends when you leave.</p></div>
-      <div className="flex flex-wrap gap-2">
-        <Button variant="outline" onClick={reset} disabled={loading}>Reset</Button>
-        <Button variant="outline" onClick={exit} disabled={loading}>Exit comparison</Button>
+    {comparison && <section aria-label="College comparison" ref={summary} tabIndex={-1}
+      className={card + ' mb-4 scroll-mt-20 border-t-2 border-t-deco-brass p-[min(1rem,4vw)] text-sm tabular-nums [overflow-wrap:anywhere] sm:p-6'}>
+      <div className="grid items-center gap-4 md:grid-cols-2 md:gap-8">
+        <div aria-live="polite" aria-atomic="true">
+          {result.error ? <p role="alert" className="text-error">{result.error}</p> : <>
+            <h2 className="flex items-center gap-2 text-muted-foreground">
+              <svg width="34" height="20" viewBox="0 0 34 20" aria-hidden="true" className="shrink-0 text-deco-brass">
+                <path fill="none" stroke="currentColor" d="M17 19 2 10V7h5V4h5V1h10v3h5v3h5v3L17 19ZM17 19 7 7m10 12L12 4m5 15V1m0 18 5-15m-5 15L27 7"/>
+              </svg>
+              {reverse ? 'Required monthly deposit' : 'Estimated at age ' + d.collegeAge}
+            </h2>
+            <p className="my-1 font-display text-4xl font-semibold tracking-tight sm:text-5xl">
+              {dueNow ? 'Due now' : currency.format(reverse ? result.calculatedMonthlyContribution : result.enrollmentBalance)}
+            </p>
+            <p className="text-base font-medium">{dueNow ? currency.format(result.shortfall) + ' needed now' :
+              reverse ? difference(result.calculatedMonthlyContribution - baseMonthly, 'each month') :
+                difference(result.enrollmentBalance - comparison.base.enrollmentBalance, 'at enrollment')}</p>
+            <p className="mt-1 text-muted-foreground">Age {d.collegeAge} · {dateLabel(lastPoint.date!)} · Enrollment-year dollars</p>
+          </>}
+        </div>
+        <div className="min-w-0">
+          {reverse ? numberField('targetAmount', 'Enrollment savings target ($)') :
+            numberField('monthlyContribution', 'Monthly deposit ($)', d.monthlyContribution ?? 0)}
+          {!reverse && <input type="range" className="block h-11 w-full cursor-pointer" aria-label="Adjust monthly deposit"
+            min={0} max={rangeMax} step="any" disabled={loading || !!result.error}
+            value={result.plannedMonthlyContribution}
+            onChange={e => patch({ monthlyContribution: Math.round(e.target.valueAsNumber) })} />}
+          {reverse && <p className="mt-1 text-muted-foreground">{d.targetDollarBasis === 'today' ? 'Target in today’s dollars' : 'Target in enrollment-year dollars'}</p>}
+          {!result.error && <p className="font-medium" aria-live="polite">{reverse
+            ? 'Balance at enrollment ' + currency.format(result.enrollmentBalance)
+            : difference(result.plannedMonthlyContribution - baseMonthly, 'each month')}</p>}
+        </div>
+      </div>
+      <div className="mt-3 grid gap-2 border-t pt-3 md:grid-cols-2 md:gap-8">
+        <div><span className="text-muted-foreground">Starting point </span>
+          {currency.format(baseMonthly)}/mo → {currency.format(comparison.base.enrollmentBalance)}</div>
+        {!result.error && <div><span className="text-muted-foreground">Goal </span>{currency.format(result.projectedTarget)} · {' '}
+          <span className={excess < -.005 ? 'text-warning' : 'text-success'}>
+            {Math.abs(excess) < .005 ? 'Goal met' : currency.format(Math.abs(excess)) + (excess > 0 ? ' above goal' : ' still needed')}
+          </span></div>}
+      </div>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p>Your starting point stays unchanged.</p>
+          {!result.error && <p className="text-muted-foreground">{d.collegeAge - d.childAge} years · {currency.format(resolved.inputs.openingBalance)} to start · {percent.format(resolved.inputs.annualReturn)} annual return</p>}
+        </div>
+        <div className="flex flex-wrap gap-1">
+          <Button variant="outline" onClick={reset} disabled={loading}>Reset</Button>
+          <Button variant="ghost" onClick={exit} disabled={loading}>Exit comparison</Button>
+        </div>
       </div>
     </section>}
     {stale && <div role="status" className="mb-4 rounded-sm border border-deco-gold/40 p-4 text-sm">
@@ -232,22 +298,22 @@ export default function CollegePlanner({ planId }: { planId: string | null }) {
     <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
       <section className={card}>
         <div className="border-b border-white/10 px-5 py-4">
-          <h2 className="font-display text-xl font-semibold">{comparison ? 'What-if inputs' : 'Plan inputs'}</h2>
+          <h2 className="font-display text-xl font-semibold">{comparison ? 'Assumptions' : 'Plan inputs'}</h2>
         </div>
-        <fieldset disabled={loading} className="min-w-0 space-y-5 p-5">
+        <fieldset disabled={loading} className="min-w-0 space-y-5 p-[min(1.25rem,5vw)]">
           {!comparison && <div className="grid gap-1.5"><Label htmlFor="college-plan-name">Plan name</Label>
             <Input id="college-plan-name" value={active.planName} onChange={e => change({ ...active, planName: e.target.value })} /></div>}
           {!comparison && <div className="grid grid-cols-2 gap-2" role="group" aria-label="College calculation">
             {([['goal', 'Project balance'], ['contribution', 'Find required deposit']] as const).map(([mode, label]) =>
               <Button type="button" key={mode} variant={d.calculationMode === mode ? 'default' : 'outline'}
-                className="h-auto min-h-10 whitespace-normal px-2 py-2 text-[11px]" aria-pressed={d.calculationMode === mode}
+                className="h-auto min-h-11 whitespace-normal px-2 py-2 text-sm" aria-pressed={d.calculationMode === mode}
                 onClick={() => patch({ calculationMode: mode })}>{label}</Button>)}
           </div>}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,6rem),1fr))] gap-3">
             {numberField('childAge', 'Child’s current age', d.childAge, !!comparison)}
             {numberField('collegeAge', 'Enrollment age', d.collegeAge, !!comparison)}
           </div>
-          {numberField('monthlyContribution', reverse ? 'Already planned monthly deposit ($)' : 'Monthly deposit ($)', d.monthlyContribution ?? 0)}
+          {(!comparison || reverse) && numberField('monthlyContribution', reverse ? 'Already planned monthly deposit ($)' : 'Monthly deposit ($)', d.monthlyContribution ?? 0)}
           {numberField('currentBalance', resolved.linksAvailable ? 'Linked opening balance ($)' : 'Manual opening balance ($)',
             resolved.inputs.openingBalance, resolved.linksAvailable)}
           {numberField('returnRate', 'Annual effective return (%)', resolved.inputs.annualReturn,
@@ -256,9 +322,9 @@ export default function CollegePlanner({ planId }: { planId: string | null }) {
             <input type="checkbox" checked={d.useGlobalSettings !== false} onChange={e => patch({ useGlobalSettings: e.target.checked })} />
             Use household return assumption</label>}
           <div className="space-y-3 border-t border-white/10 pt-4">
-            {numberField('targetAmount', 'Enrollment savings target ($)')}
+            {(!comparison || !reverse) && numberField('targetAmount', 'Enrollment savings target ($)')}
             <div className="grid gap-1.5"><Label htmlFor="targetBasis">Target dollar basis</Label>
-              <select id="targetBasis" className="h-10 w-full rounded-sm border px-2.5 text-sm" value={d.targetDollarBasis ?? 'today'}
+              <select id="targetBasis" className="min-h-11 w-full min-w-0 rounded-sm border px-2.5 text-base" value={d.targetDollarBasis ?? 'today'}
                 disabled={!!comparison} onChange={e => patch({ targetDollarBasis: e.target.value as CollegeDetails['targetDollarBasis'] })}>
                 <option value="enrollment">Enrollment-year dollars</option><option value="today">Today’s dollars</option>
               </select>
@@ -278,7 +344,7 @@ export default function CollegePlanner({ planId }: { planId: string | null }) {
           </details>}
           {(comparison?.base.warnings ?? result.warnings).map(w => <p key={w} className="text-xs leading-relaxed text-muted-foreground">{w}</p>)}
           {!comparison && <div className="flex flex-wrap gap-2 border-t border-white/10 pt-4">
-            <Button className={goldButton} onClick={() => setShowResult(true)}>Calculate</Button>
+            <Button onClick={() => setShowResult(true)}>Calculate</Button>
             {maySave && <Button variant="outline" disabled={!!result.error} onClick={() => persist(false)}>
               {loading ? 'Saving…' : ordinary.id === 'new' ? 'Save plan' : 'Update plan'}</Button>}
             {!maySave && <p className="w-full text-xs text-muted-foreground">{isDemoMode ? 'Demo plans can be explored locally.' : 'Sign in to save a plan. Guests can calculate and compare.'}</p>}
@@ -290,17 +356,17 @@ export default function CollegePlanner({ planId }: { planId: string | null }) {
         <div className="border-b border-white/10 px-5 py-4">
           <h2 className="font-display text-xl font-semibold">{comparison ? 'Compare at enrollment' : 'At enrollment'}</h2>
         </div>
-        <div className="space-y-5 p-5">
-          {result.error && <p role="alert" className="text-sm text-amber-300">{result.error}</p>}
+        <div className="space-y-5 p-[min(1.25rem,5vw)]">
+          {result.error && !comparison && <p role="alert" className="text-sm text-amber-300">{result.error}</p>}
           {!result.error && !showResult && <p className="text-sm text-muted-foreground">Choose Calculate to see your enrollment projection.</p>}
           {!result.error && showResult && <>
-            <div className="space-y-2">
+            {!comparison && <div className="space-y-2">
               <p className={caption}>{reverse ? 'Required monthly deposit' : 'Balance at enrollment'}</p>
-              <p aria-live="polite" className="break-words font-display text-4xl font-semibold tracking-tight text-deco-gold sm:text-5xl">
+              <p aria-live="polite" className="break-words font-display text-4xl font-semibold tracking-tight sm:text-5xl">
                 {reverse && result.requiredMonthlyContribution === null ? 'Due now' : currency.format(reverse ? result.requiredMonthlyContribution! : result.enrollmentBalance)}
               </p>
               <p className="text-sm text-muted-foreground">Age {d.collegeAge} · {dateLabel(lastPoint.date!)} · Before tuition withdrawals</p>
-            </div>
+            </div>}
             {comparison ? <ComparisonTable base={comparison.base} other={result} start={comparison.start} changed={comparison.draft} /> :
               <div className="space-y-1 border-l-2 border-deco-gold/50 pl-3 text-sm">
                 {reverse && <p>Balance with required deposits <strong>{currency.format(result.enrollmentBalance)}</strong></p>}
@@ -312,7 +378,7 @@ export default function CollegePlanner({ planId }: { planId: string | null }) {
               Enrollment is today. The immediate funding gap is {currency.format(result.shortfall)}.</p>}
             <CollegeChart chartData={result.chartData} startingData={comparison?.base.chartData} />
             <p className="text-xs text-muted-foreground">From {dateLabel(resolved.inputs.asOfDate)}. Growth is applied monthly before each month-end deposit.</p>
-            {!comparison && <Button className={goldButton} onClick={() => beginComparison(ordinary)} disabled={loading}>Try a change</Button>}
+            {!comparison && <Button ref={tryButton} onClick={() => beginComparison(ordinary)} disabled={loading}>Try a change</Button>}
           </>}
           {comparison && maySave && <div className="grid gap-2 border-t border-white/10 pt-4">
             <Label htmlFor="scenarioName">Separate scenario name</Label>

@@ -38,7 +38,7 @@ import { defaultSpeculativeCap } from '@/lib/calculations/portfolio';
 
 const defaultPlan: RebalancePlan = {
   id: 'new',
-  planName: 'Tactical Allocation Plan',
+  planName: 'Portfolio Plan',
   planType: 'rebalance',
   lastUpdated: new Date(),
   details: {
@@ -65,7 +65,7 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
   const [isSnapshotting, setIsSnapshotting] = useState(false);
   const [isBackfilling, setIsBackfilling] = useState(false);
   const [historyRevision, setHistoryRevision] = useState(0);
-  
+
   const { plan, setPlan, isDraftDirty, completeSave, navigate } = usePlanDraft<RebalancePlan>(() => {
     if (planId) {
       const existing = plans.find(p => p.id === planId);
@@ -131,7 +131,7 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
 
     setPlan(prev => ({
       ...prev,
-      ...(name === "planName" 
+      ...(name === "planName"
         ? { planName: value }
         : { details: { ...prev.details, [name]: newValue } }
       )
@@ -231,12 +231,12 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
     try {
       const functions = getFunctions();
       const fetchHistoricalPrices = httpsCallable(functions, 'fetch_historical_prices');
-      
+
       toast({ title: "Fetching Data...", description: "Downloading historical month-end prices from Yahoo Finance." });
-      
+
       const res = await fetchHistoricalPrices({ symbols, startDate: plan.details.startDate });
       const data = res.data as { success: boolean, prices?: Record<string, Record<string, number>>, message?: string };
-      
+
       if (!data.success || !data.prices) {
         throw new Error(data.message || "Failed to fetch prices");
       }
@@ -286,12 +286,12 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
     <main className="flex flex-col gap-6">
       <PlanSelector planType="rebalance" currentPlanId={planId || null} basePath="/tactical-allocation" />
       <div className="m-1">
-        <Card className="bg-card/60 backdrop-blur-md border border-deco-gold/20 shadow-2xl rounded-sm">
+        <Card className="bg-card border border-border rounded-sm">
           <CardHeader className="space-y-1 pb-4 border-b border-white/10">
-            <CardTitle className="text-2xl font-display font-semibold uppercase tracking-widest text-deco-gold">
-              Tactical Allocation
+            <CardTitle as="h1" className="text-2xl font-display font-semibold text-foreground">
+              Portfolio
             </CardTitle>
-            <CardDescription className="text-muted-foreground font-light text-xs">
+            <CardDescription className="text-muted-foreground font-light text-sm">
               Compare your growth path and holdings. Changes stay in this draft until you save.
             </CardDescription>
           </CardHeader>
@@ -304,18 +304,18 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
                 Compare a deposit
               </Button>
             </div>
-            {settingsError && <p role="alert" className="text-sm text-amber-200">Household settings unavailable. Comparisons use this account alone.</p>}
+            {settingsError && <p role="alert" className="text-sm text-warning">Household settings unavailable. Comparisons use this account alone.</p>}
 
-            {linkedGoals.length > 0 && <p className="text-sm text-zinc-300">Linked goals · {linkedGoals.map(g => g.planName).join(', ')}. Review shared funding on the dashboard.</p>}
+            {linkedGoals.length > 0 && <p className="text-sm text-muted-foreground">Linked goals · {linkedGoals.map(g => g.planName).join(', ')}. Review shared funding on the dashboard.</p>}
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               <FormField label="Opening balance ($)" name="initialPrincipal" value={d.initialPrincipal ?? ''} onChange={handleChange}/>
               <FormField label="Monthly deposit ($)" name="monthlyContribution" value={d.monthlyContribution ?? ''} onChange={handleChange}/>
               <FormField label="Annual growth assumption (%)" name="targetAnnualReturn" value={d.targetAnnualReturn == null ? '' : Number((100 * d.targetAnnualReturn).toFixed(6))} onChange={handleChange}/>
               <label className="grid gap-2 text-sm">Opening date
-                <input type="date" name="startDate" value={d.startDate || ''} onChange={handleChange} className="min-w-0 rounded-sm border border-white/20 bg-slate-950 p-2 text-white"/>
+                <input type="date" name="startDate" value={d.startDate || ''} onChange={handleChange} className="min-w-0 min-h-11 rounded border border-input bg-secondary p-2 text-base text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary min-h-11 text-base focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"/>
               </label>
               {!d.startDate && <FormField label="Elapsed months" name="monthsElapsed" value={d.monthsElapsed ?? ''} onChange={handleChange}/>}
-              <p className="self-center text-sm text-zinc-300">The opening month is month zero. Clear the date to enter elapsed months directly.</p>
+              <p className="self-center text-sm text-muted-foreground">The opening month is month zero. Clear the date to enter elapsed months directly.</p>
             </div>
             <PortfolioReview result={results}/>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -323,20 +323,20 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
               <FormField label="Cash target (%)" name="cashTarget" value={d.cashTarget == null ? '' : Number((100 * d.cashTarget).toFixed(6))} placeholder="Current cash share" onChange={handleChange}/>
               <FormField label="Cash floor ($)" name="cashFloor" value={d.cashFloor ?? 0} onChange={handleChange}/>
               <FormField label="Speculative limit (%)" name="speculativeCap" value={Number((100 * (d.speculativeCap ?? defaultSpeculativeCap)).toFixed(6))} onChange={handleChange}/>
-              <p className="col-span-full text-sm text-zinc-300">The limit applies to all crypto and speculative holdings together as a share of investments. The sample limit is editable. Cash reserves stay at a 100% cash target.</p>
+              <p className="col-span-full text-sm text-muted-foreground">The limit applies to all crypto and speculative holdings together as a share of investments. The sample limit is editable. Cash reserves stay at a 100% cash target.</p>
               {d.portfolioPurpose !== 'Cash Reserve' && <>
-                <label className="flex items-center gap-3 text-sm"><input type="checkbox" checked={!!d.useVixOverlay}
+                <label className="flex min-h-11 items-center gap-3 text-sm"><input type="checkbox" checked={!!d.useVixOverlay}
                   onChange={e => setPlan({ ...plan, details: { ...d, useVixOverlay: e.target.checked } })}/>Compare a VIX scenario</label>
                 {d.useVixOverlay && <>
                   <FormField label="VIX index level (^VIX)" name="mockVix" value={d.mockVix ?? ''} onChange={handleChange}/>
-                  <p className="text-sm text-zinc-300">Use the index level only. The VIXY share price uses a different scale. VIX 20 is neutral. Higher levels lower target cash and lower levels raise it, by at most five percentage points and subject to the cash floor. Deposits stay fixed.</p>
+                  <p className="text-sm text-muted-foreground">Use the index level only. The VIXY share price uses a different scale. VIX 20 is neutral. Higher levels lower target cash and lower levels raise it, by at most five percentage points and subject to the cash floor. Deposits stay fixed.</p>
                 </>}
               </>}
             </div>
 
             <details className="border-t border-white/15 pt-2">
-              <summary className="min-h-11 cursor-pointer py-2 text-deco-gold">Policy for new deposits</summary>
-              <p className="mb-3 text-sm text-zinc-300">{d.contributionPolicy
+              <summary className="min-h-11 cursor-pointer py-2 text-primary">Policy for new deposits</summary>
+              <p className="mb-3 text-sm text-muted-foreground">{d.contributionPolicy
                 ? 'These class targets apply to new deposits. The holding targets above still measure existing positions.'
                 : 'Targets follow the holdings above until you edit them. The starting band is two percentage points.'} Save the portfolio to keep your policy.</p>
               <ContributionPolicyFields policy={d.contributionPolicy ?? contributionAccount(plan).policy}
@@ -350,7 +350,7 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
 
             <div className="grid md:grid-cols-3 gap-4 border-t border-white/10 pt-4">
               <div className="col-span-1 md:col-span-3">
-                <h3 className="text-xs font-display uppercase tracking-widest text-muted-foreground mb-2 border-b border-white/10 pb-2">Account Configuration</h3>
+                <h3 className="text-sm font-sans text-muted-foreground mb-2 border-b border-white/10 pb-2">Account Configuration</h3>
               </div>
 
               <FormField
@@ -362,12 +362,12 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
               />
 
               <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-display uppercase tracking-widest text-muted-foreground">Tax Type</label>
+                <label id="portfolio-tax-label" className="text-sm font-sans text-muted-foreground">Tax Type</label>
                 <Select value={plan.details.taxType || 'unknown'} onValueChange={(val) => handleSelectChange('taxType', val)}>
-                  <SelectTrigger className="bg-slate-950 border-white/20 text-white text-xs">
+                  <SelectTrigger aria-labelledby="portfolio-tax-label" className="bg-secondary border-input text-foreground min-h-11 text-base focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
                     <SelectValue placeholder="Select Tax Type" />
                   </SelectTrigger>
-                  <SelectContent className="bg-slate-900 border-white/20 text-white">
+                  <SelectContent className="bg-secondary border-input text-foreground">
                     <SelectItem value="unknown" disabled>Choose account type</SelectItem>
                     <SelectItem value="529">529 education</SelectItem>
                     <SelectItem value="taxable">Taxable Brokerage</SelectItem>
@@ -379,12 +379,12 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
               </div>
 
               <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-display uppercase tracking-widest text-muted-foreground">Portfolio Purpose</label>
+                <label id="portfolio-purpose-label" className="text-sm font-sans text-muted-foreground">Portfolio Purpose</label>
                 <Select value={plan.details.portfolioPurpose || 'Core Wealth'} onValueChange={(val) => handleSelectChange('portfolioPurpose', val)}>
-                  <SelectTrigger className="bg-slate-950 border-white/20 text-white text-xs">
+                  <SelectTrigger aria-labelledby="portfolio-purpose-label" className="bg-secondary border-input text-foreground min-h-11 text-base focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
                     <SelectValue placeholder="Select Purpose" />
                   </SelectTrigger>
-                  <SelectContent className="bg-slate-900 border-white/20 text-white">
+                  <SelectContent className="bg-secondary border-input text-foreground">
                     <SelectItem value="Core Wealth">Core Wealth (Retirement)</SelectItem>
                     <SelectItem value="Play Money">Play Money (Speculative)</SelectItem>
                     <SelectItem value="Cash Reserve">Cash Reserve (Liquidity)</SelectItem>
@@ -395,29 +395,29 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
 
             <div className="space-y-4">
               <div className="flex flex-wrap gap-2 justify-between items-end border-b border-white/10 pb-2">
-                <h3 className="text-xs font-display uppercase tracking-widest text-muted-foreground">Current Asset Holdings</h3>
+                <h3 className="text-sm font-sans text-muted-foreground">Current Asset Holdings</h3>
                 <div className="flex flex-wrap gap-2">
-                  <Button variant="outline" size="sm" onClick={refreshPrices} disabled={isDemoMode || isRefreshing || !equitySymbols(plan.details).length} className="flex items-center gap-1 text-xs border-deco-gold/40 text-deco-gold hover:bg-deco-gold/10 font-display uppercase tracking-wider">
+                  <Button variant="outline" size="sm" onClick={refreshPrices} disabled={isDemoMode || isRefreshing || !equitySymbols(plan.details).length} className="flex items-center gap-1 text-sm border-primary/40 text-primary hover:bg-primary/10 font-sans">
                     <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} /> Refresh Live Prices
                   </Button>
-                  <Button variant="outline" size="sm" onClick={addAsset} className="flex items-center gap-1 text-xs border-white/20 text-white hover:bg-white/10 font-display uppercase tracking-wider">
+                  <Button variant="outline" size="sm" onClick={addAsset} className="flex items-center gap-1 text-sm border-input text-foreground hover:bg-white/10 font-sans">
                     <Plus className="w-3.5 h-3.5" /> Add Asset
                   </Button>
                 </div>
               </div>
-              {quoteStatus && <p role="status" className="text-xs text-deco-gold">{quoteStatus}</p>}
-              <p className="text-sm text-zinc-300">Holdings replace flat balances. Enter targets as a share of investments excluding cash. Auto divides the remainder equally within the speculative limit. Use a USD pair for crypto quotes.</p>
+              {quoteStatus && <p role="status" className="text-sm text-primary">{quoteStatus}</p>}
+              <p className="text-sm text-muted-foreground">Holdings replace flat balances. Enter targets as a share of investments excluding cash. Auto divides the remainder equally within the speculative limit. Use a USD pair for crypto quotes.</p>
               {plan.details.assets && plan.details.assets.length > 0 && (
                 <div className="space-y-3">
                   {plan.details.assets.map((asset, index) => (
-                    <div key={asset.id} className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-7 gap-3 items-end bg-slate-900/90 p-3 rounded-sm border border-white/10 text-white">
+                    <div key={asset.id} className="grid grid-cols-1 sm:grid-cols-3 xl:grid-cols-7 gap-3 items-end bg-secondary p-3 rounded-sm border border-white/10 text-foreground">
                       <div className="flex min-w-0 flex-col gap-1">
-                        <label className="text-[10px] font-display uppercase tracking-widest text-muted-foreground">Ticker</label>
-                        <input aria-label={'Ticker for holding ' + (index + 1)} type="text" value={asset.symbol} onChange={(e) => handleAssetChange(asset.id, 'symbol', e.target.value)} className="border border-white/20 p-2 rounded-sm text-xs bg-slate-950 text-white uppercase focus:border-deco-gold" placeholder="SPY" />
+                        <label className="text-sm font-sans text-muted-foreground">Ticker</label>
+                        <input aria-label={'Ticker for holding ' + (index + 1)} type="text" value={asset.symbol} onChange={(e) => handleAssetChange(asset.id, 'symbol', e.target.value)} className="min-h-11 min-w-0 border border-input p-2 rounded text-base bg-secondary text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary uppercase focus:border-primary" placeholder="SPY" />
                       </div>
                       <div className="flex min-w-0 flex-col gap-1">
-                        <label className="text-[10px] font-display uppercase tracking-widest text-muted-foreground">Type</label>
-                        <select aria-label={'Asset class for holding ' + (index + 1)} value={asset.type} onChange={(e) => handleAssetChange(asset.id, 'type', e.target.value)} className="border border-white/20 p-2 rounded-sm text-xs bg-slate-950 text-white focus:border-deco-gold">
+                        <label className="text-sm font-sans text-muted-foreground">Type</label>
+                        <select aria-label={'Asset class for holding ' + (index + 1)} value={asset.type} onChange={(e) => handleAssetChange(asset.id, 'type', e.target.value)} className="min-h-11 min-w-0 border border-input p-2 rounded text-base bg-secondary text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus:border-primary">
                           <option value="equity">Equity</option>
                           <option value="bond">Bond</option>
                           <option value="crypto">Crypto</option>
@@ -425,21 +425,21 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
                         </select>
                       </div>
                       <div className="flex min-w-0 flex-col gap-1">
-                        <label className="text-[10px] font-display uppercase tracking-widest text-muted-foreground">Price ($)</label>
-                        <input aria-label={'Price for holding ' + (index + 1)} type="number" value={asset.price} onChange={(e) => handleAssetChange(asset.id, 'price', Number(e.target.value))} className="border border-white/20 p-2 rounded-sm text-xs bg-slate-950 text-white focus:border-deco-gold" />
+                        <label className="text-sm font-sans text-muted-foreground">Price ($)</label>
+                        <input aria-label={'Price for holding ' + (index + 1)} type="number" inputMode="decimal" step="any" value={asset.price} onChange={(e) => handleAssetChange(asset.id, 'price', Number(e.target.value))} className="min-h-11 min-w-0 border border-input p-2 rounded text-base bg-secondary text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus:border-primary" />
                       </div>
                       <div className="flex min-w-0 flex-col gap-1">
-                        <label className="text-[10px] font-display uppercase tracking-widest text-muted-foreground">Quantity</label>
-                        <input aria-label={'Quantity for holding ' + (index + 1)} type="number" value={asset.shares} onChange={(e) => handleAssetChange(asset.id, 'shares', Number(e.target.value))} className="border border-white/20 p-2 rounded-sm text-xs bg-slate-950 text-white focus:border-deco-gold" />
+                        <label className="text-sm font-sans text-muted-foreground">Quantity</label>
+                        <input aria-label={'Quantity for holding ' + (index + 1)} type="number" inputMode="decimal" step="any" value={asset.shares} onChange={(e) => handleAssetChange(asset.id, 'shares', Number(e.target.value))} className="min-h-11 min-w-0 border border-input p-2 rounded text-base bg-secondary text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus:border-primary" />
                       </div>
                       <div className="flex min-w-0 flex-col gap-1">
                         {asset.type !== 'cash' && (
                           <>
-                            <label className="text-[10px] font-display uppercase tracking-widest text-muted-foreground">Risk Tier</label>
+                            <label className="text-sm font-sans text-muted-foreground">Risk Tier</label>
                             <select aria-label={'Risk tier for holding ' + (index + 1)}
                               disabled={asset.type === 'crypto'} value={asset.type === 'crypto' ? 'speculative' : asset.riskTier || 'core'}
-                              onChange={(e) => handleAssetChange(asset.id, 'riskTier', e.target.value)} 
-                              className="border border-white/20 p-2 rounded-sm text-xs bg-slate-950 text-white focus:border-deco-gold"
+                              onChange={(e) => handleAssetChange(asset.id, 'riskTier', e.target.value)}
+                              className="min-h-11 min-w-0 border border-input p-2 rounded text-base bg-secondary text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus:border-primary"
                             >
                               <option value="core">Core</option>
                               <option value="growth">Growth</option>
@@ -451,30 +451,30 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
                       <div className="flex min-w-0 flex-col gap-1">
                         {asset.type !== 'cash' && (
                           <>
-                            <label className="text-[10px] font-display uppercase tracking-widest text-muted-foreground">Target % (Opt)</label>
+                            <label className="text-sm font-sans text-muted-foreground">Target % (Opt)</label>
                             <input aria-label={'Target weight for holding ' + (index + 1)}
-                              type="number" 
+                              type="number" inputMode="decimal" step="any"
                               value={asset.targetAllocation !== undefined && !isNaN(asset.targetAllocation) ? Number((asset.targetAllocation * 100).toFixed(6)) : ''}
                               onChange={(e) => handleAssetChange(asset.id, 'targetAllocation', e.target.value ? Number(e.target.value) / 100 : '')}
-                              className="border border-white/20 p-2 rounded-sm text-xs bg-slate-950 text-white focus:border-deco-gold" 
+                              className="min-h-11 min-w-0 border border-input p-2 rounded text-base bg-secondary text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus:border-primary"
                               placeholder="Auto"
                             />
                           </>
                         )}
                       </div>
                       <div className="flex items-center pb-1">
-                        <Button aria-label="Remove holding" variant="ghost" size="icon" onClick={() => removeAsset(asset.id)} className="text-rose-400 hover:text-rose-300 hover:bg-rose-500/10">
+                        <Button aria-label="Remove holding" variant="ghost" size="icon" onClick={() => removeAsset(asset.id)} className="text-error hover:text-error hover:bg-rose-500/10">
                           <Trash2 className="w-4 h-4" />
                         </Button>
                       </div>
                     </div>
                   ))}
-                  
+
                 </div>
               )}
 
               {(!plan.details.assets || plan.details.assets.length === 0) && (
-                <div className="grid md:grid-cols-2 gap-4 mt-4 bg-slate-950 p-4 rounded-lg border-dashed border-2">
+                <div className="grid md:grid-cols-2 gap-4 mt-4 bg-secondary p-4 rounded-lg border-dashed border-2">
                   <FormField
                     label="Current cash ($)"
                     name="currentCash"
@@ -494,74 +494,74 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
             </div>
 
           </CardContent>
-          <CardFooter className="bg-slate-950/80 border-t border-white/10 py-4">
+          <CardFooter className="bg-secondary border-t border-white/10 py-4">
             <div className="flex w-full flex-wrap gap-2 items-center justify-between">
-              <div className="space-y-1 text-sm text-zinc-300">
-                {blocked ? [...results.errors, ...(policyError ? [policyError] : [])].map(message => <p key={message} className="text-amber-300">{message}</p>) :
+              <div className="space-y-1 text-sm text-muted-foreground">
+                {blocked ? [...results.errors, ...(policyError ? [policyError] : [])].map(message => <p key={message} className="text-warning">{message}</p>) :
                   <p>Current value · {results.amounts.total.toLocaleString('en-US', { style: 'currency', currency: 'USD' })}</p>}
               </div>
               <div className="flex flex-wrap gap-2">
                 <div className="flex flex-col items-end">
-                  <Button 
-                    onClick={handleSnapshot} 
+                  <Button
+                    onClick={handleSnapshot}
                     disabled={scope.kind !== 'account' || isSnapshotting || isDraftDirty || blocked || plan.id === 'new'}
                     variant="outline"
-                    className="border-white/20 text-white hover:bg-white/10 font-display uppercase tracking-wider text-xs flex items-center gap-2"
+                    className="border-input text-foreground hover:bg-white/10 font-sans text-sm flex items-center gap-2"
                   >
-                    <Camera className={`w-3.5 h-3.5 ${isSnapshotting ? 'animate-pulse text-deco-gold' : ''}`} />
+                    <Camera className={`w-3.5 h-3.5 ${isSnapshotting ? 'animate-pulse text-primary' : ''}`} />
                     {isSnapshotting ? "Saving..." : "Save Daily Snapshot"}
                   </Button>
                 </div>
                 <div className="flex flex-col items-end">
-                  <Button 
-                    onClick={handleBackfill} 
+                  <Button
+                    onClick={handleBackfill}
                     disabled={scope.kind !== 'account' || isBackfilling || isDraftDirty || blocked || plan.id === 'new' || !plan.details.startDate}
                     variant="outline"
-                    className="border-deco-gold/40 text-deco-gold hover:bg-deco-gold/10 font-display uppercase tracking-wider text-xs flex items-center gap-2"
+                    className="border-primary/40 text-primary hover:bg-primary/10 font-sans text-sm flex items-center gap-2"
                   >
                     <History className={`w-3.5 h-3.5 ${isBackfilling ? 'animate-spin' : ''}`} />
                     {isBackfilling ? "Fetching..." : "Backfill History"}
                   </Button>
                 </div>
                 <div className="flex flex-col items-end">
-                  <Button 
-                    onClick={handleSave} 
+                  <Button
+                    onClick={handleSave}
                     disabled={saving || isDemoMode || blocked}
-                    className="bg-deco-gold hover:bg-deco-brass text-slate-950 font-display uppercase tracking-widest text-xs font-semibold"
+                    className="bg-primary hover:bg-primary/90 text-primary-foreground font-sans text-sm font-semibold"
                   >
                     {saving ? "Saving..." : (plan.id === 'new' ? 'Save Plan' : 'Update portfolio')}
                   </Button>
                 </div>
               </div>
             </div>
-            {error && <p role="alert" className="text-rose-400 text-xs mt-2">{error}</p>}
+            {error && <p role="alert" className="text-error text-sm mt-2">{error}</p>}
           </CardFooter>
         </Card>
       </div>
 
       <div className="m-1">
-        <Card className="bg-card/60 backdrop-blur-md border border-deco-gold/20 shadow-2xl rounded-sm overflow-hidden relative">
+        <Card className="bg-card border border-border rounded-sm overflow-hidden relative">
           <CardContent className="space-y-6 pt-6">
             {scope.kind === 'account' && <details>
-              <summary className="cursor-pointer text-deco-gold">Explore option quotes separately</summary>
+              <summary className="cursor-pointer text-primary">Explore option quotes separately</summary>
               <LiveOptionsScanner/>
             </details>}
             <div className="border-t border-white/10 pt-6 mt-6">
-              <h3 className="text-xs font-display uppercase tracking-widest text-deco-gold mb-2">Project Long-Term</h3>
-              <p className="text-xs text-muted-foreground mb-4">
+              <h3 className="text-sm font-sans text-primary mb-2">Project Long-Term</h3>
+              <p className="text-sm text-muted-foreground mb-4">
                 Start an independent projection using this balance and growth assumption.
               </p>
               <div className="flex flex-col sm:flex-row gap-4">
-                <Button 
-                  variant="outline" 
-                  className="w-full sm:w-auto border-deco-gold/40 text-deco-gold hover:bg-deco-gold/10 text-xs font-display uppercase tracking-wider"
+                <Button
+                  variant="outline"
+                  className="w-full sm:w-auto border-primary/40 text-primary hover:bg-primary/10 text-sm font-sans"
                   disabled={blocked} onClick={() => navigate(`/savings?plan=new&balance=${results.amounts.total}&returnRate=${plan.details.targetAnnualReturn}`)}
                 >
                   Convert to Savings Plan
                 </Button>
-                <Button 
-                  variant="outline" 
-                  className="w-full sm:w-auto border-white/20 text-white hover:bg-white/10 text-xs font-display uppercase tracking-wider"
+                <Button
+                  variant="outline"
+                  className="w-full sm:w-auto border-input text-foreground hover:bg-white/10 text-sm font-sans"
                   disabled={blocked} onClick={() => navigate(`/income?plan=new&balance=${results.amounts.total}&returnRate=${plan.details.targetAnnualReturn}`)}
                 >
                   Convert to Income Plan

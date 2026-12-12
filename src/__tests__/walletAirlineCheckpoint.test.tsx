@@ -42,6 +42,31 @@ async function save(name: string) {
 }
 
 describe('Independent Wallet and Airline Status workflows', () => {
+  it('describes monthly dollar inputs and preserves cents through a Wallet save', async () => {
+    render(<WalletPage />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save Wallet Profile' })).toBeEnabled());
+    const travel = screen.getByLabelText(/^travel$/i);
+    expect(travel).toHaveAttribute('inputmode', 'decimal');
+    expect(travel).toHaveAccessibleDescription('US dollars per month.');
+    fireEvent.change(travel, { target: { value: '1234.56' } });
+    await save('Save Wallet Profile');
+    expect(database.profile).toMatchObject({ spend: { travel: 1234.56 } });
+    expect(travel).toHaveValue(1234.56);
+    expect(screen.getByText('on $14,814.72 annual spend')).toBeVisible();
+  });
+
+  it('exposes the selected airline and spending units without changing target behavior', async () => {
+    render(<AirlineStatusPage />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save Airline Targets' })).toBeEnabled());
+    expect(screen.getByRole('button', { name: 'United' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'American' }));
+    expect(screen.getByRole('button', { name: 'American' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'United' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByLabelText('Target Tier')).toHaveValue('75000');
+    expect(screen.getByLabelText('Expected LP from flying')).toHaveAccessibleDescription('Exclude card spend');
+    expect(screen.getByLabelText(/^travel$/i)).toHaveAccessibleDescription('US dollars per month.');
+  });
+
   it('keeps Airline manual spending independent and reopens six Wallet assignments and one custom-card fee', async () => {
     const airline = render(<AirlineStatusPage />);
     expect(screen.getByText(/estimate starts with no existing cards/i)).toBeVisible();

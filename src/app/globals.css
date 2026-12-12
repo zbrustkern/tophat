@@ -1,106 +1,79 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
- 
+
 @layer base {
   :root {
-    --background: 220 40% 98%;
-    --foreground: 224 71% 4%;
-    
-    --card: 0 0% 100%;
-    --card-foreground: 224 71% 4%;
-    
-    --popover: 0 0% 100%;
-    --popover-foreground: 224 71% 4%;
-    
-    --primary: 221 83% 53%;
-    --primary-foreground: 210 40% 98%;
-    
-    --secondary: 220 14% 96%;
-    --secondary-foreground: 220.9 39.3% 11%;
-    
-    --muted: 220 14% 96%;
-    --muted-foreground: 220 8.9% 46.1%;
-    
-    --accent: 220 14% 96%;
-    --accent-foreground: 220.9 39.3% 11%;
-    
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 210 40% 98%;
+    color-scheme: dark;
+    --radius: 6px;
+    --background: 0.0000 0.0000% 3.9216%; /* #0A0A0A */
+    --card: 192.0000 9.8039% 10.0000%; /* #171B1C */
+    --secondary: 170.0000 8.1081% 14.5098%; /* #222827 */
+    --accent: 166.6667 8.5714% 20.5882%; /* #303937 */
+    --foreground: 42.8571 43.7500% 93.7255%; /* #F6F2E8 */
+    --muted-foreground: 144.0000 3.4965% 71.9608%; /* #B5BAB7 */
+    --border: 188.5714 5.7851% 23.7255%; /* #393F40 */
+    --input: 169.0909 4.5267% 52.3529%; /* #808B89 */
+    --primary: 45.8599 64.6091% 52.3529%; /* #D4AF37 */
+    --primary-hover: 46.6667 71.4286% 62.9412%; /* #E4C65D */
+    --brass: 39.4444 48.2143% 56.0784%; /* #C5A059 */
+    --chart-baseline: 202.1918 46.4968% 69.2157%; /* #8CBAD5 */
+    --success: 148.1013 49.0683% 68.4314%; /* #87D6AC */
+    --warning: 35.0000 83.3333% 71.7647%; /* #F3C17B */
+    --error: 0.0000 100.0000% 80.0000%; /* #FF9999 */
+    --popover: var(--card);
+    --muted: var(--secondary);
+    --card-foreground: var(--foreground);
+    --popover-foreground: var(--foreground);
+    --secondary-foreground: var(--foreground);
+    --accent-foreground: var(--foreground);
+    --primary-foreground: var(--background);
+    --ring: var(--primary);
+    --chart-scenario: var(--primary);
+    --destructive: var(--error);
+    --destructive-foreground: var(--background);
 
-    --border: 220 13% 91%;
-    --input: 220 13% 91%;
-    --ring: 221 83% 53%;
-
-    --radius: 0.125rem;
   }
- 
-  .dark {
-    --background: 0 0% 4%; /* Deep Onyx */
-    --foreground: 0 0% 98%; /* Crisp White */
-    
-    --card: 0 0% 6%; /* Slightly lighter than background */
-    --card-foreground: 0 0% 98%;
-    
-    --popover: 0 0% 6%;
-    --popover-foreground: 0 0% 98%;
-    
-    --primary: 40 47% 56%; /* Deco Gold #C5A059 */
-    --primary-foreground: 0 0% 4%;
-    
-    --secondary: 0 0% 12%; /* Dark Grey */
-    --secondary-foreground: 0 0% 98%;
-    
-    --muted: 0 0% 12%;
-    --muted-foreground: 0 0% 60%;
-    
-    --accent: 40 47% 56%; 
-    --accent-foreground: 0 0% 4%;
-    
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 0 0% 98%;
-    
-    --border: 0 0% 15%;
-    --input: 0 0% 15%;
-    --ring: 40 47% 56%;
+  * { @apply border-border; }
+  body { @apply bg-background text-foreground; }
+  :focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 3px; }
+  :where(input, select, textarea, button, a, summary) { scroll-margin-block: 5rem; }
+  :where(input, select, textarea) { accent-color: hsl(var(--primary)); }
+  :where(input:not([type=checkbox],[type=radio],[type=range],[type=hidden]), select, textarea) {
+    @apply min-w-0 bg-secondary text-foreground border-input;
+  }
+  :where(input, textarea)::placeholder { @apply text-muted-foreground; }
+  :where(input, textarea, select)[aria-invalid=true] { @apply border-error; }
+  input:-webkit-autofill, textarea:-webkit-autofill, select:-webkit-autofill {
+    -webkit-text-fill-color: hsl(var(--foreground));
+    box-shadow: 0 0 0 1000px hsl(var(--secondary)) inset;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: .01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: .01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 }
 
-@layer base {
-  * {
-    @apply border-border;
-  }
-  body {
-    @apply bg-background text-foreground;
-  }
-  
-  .card {
-    @apply shadow-md hover:shadow-lg transition-shadow duration-200;
-  }
-  
-  /* Core Design System: High-contrast Dark Inputs */
-  input, select, textarea {
-    background-color: #0F172A !important;
-    color: #FFFFFF !important;
-    border-color: rgba(255, 255, 255, 0.2);
-  }
+.college-detail { container-type: inline-size; }
+@container (max-width: 31rem) {
+  .college-detail thead { @apply sr-only; }
+  .college-detail tbody tr { @apply grid gap-1 pb-3; }
+  .college-detail td { @apply flex min-w-0 justify-between gap-2 px-0; overflow-wrap: anywhere; }
+  .college-detail td::before { content: attr(data-heading); @apply shrink-0 font-normal text-muted-foreground; }
+}
 
-  input::placeholder, select::placeholder, textarea::placeholder {
-    color: #94A3B8 !important;
-  }
-
-  /* Prevent browser autofill from turning inputs white/yellow */
-  input:-webkit-autofill,
-  input:-webkit-autofill:hover, 
-  input:-webkit-autofill:focus,
-  textarea:-webkit-autofill,
-  select:-webkit-autofill {
-    -webkit-text-fill-color: #FFFFFF !important;
-    -webkit-box-shadow: 0 0 0px 1000px #0F172A inset !important;
-    transition: background-color 5000s ease-in-out 0s;
-  }
-  
-  button {
-    @apply shadow-sm hover:shadow-md transition-shadow duration-200;
-  }
+/* Respond to available text width even when the browser scales only fonts. */
+.mobile-brand, .plan-switcher { container-type: inline-size; }
+@container (max-width: 17rem) {
+  .mobile-brand a span { display: none; }
+  .plan-switcher > div { flex-wrap: wrap; }
+  .plan-switcher button[role=combobox] { flex-basis: 100%; }
+}
+@container (max-width: 12rem) {
+  .college-detail td { flex-direction: column; gap: 0; }
+  .college-detail td::before { text-align: left; }
 }

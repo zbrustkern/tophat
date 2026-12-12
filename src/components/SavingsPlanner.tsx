@@ -1,6 +1,7 @@
+import { annualMoney } from '@/components/MoneyInput';
 import { useState } from "react";
 import { useRetirementComparison } from '@/hooks/useRetirementComparison';
-import { RetirementComparisonActions, RetirementResults, type RetirementMeasure } from '@/components/RetirementResults';
+import { RetirementComparisonActions, RetirementResults, formatMoney, monthlyChange, type RetirementMeasure } from '@/components/RetirementResults';
 import { useAuth } from '@/contexts/AuthContext';
 import { usePlans } from "@/contexts/PlansContext";
 import { useSettings } from "@/contexts/SettingsContext";
@@ -18,7 +19,6 @@ import {
   Card,
   CardContent,
   CardDescription,
-  CardFooter,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -83,7 +83,6 @@ export default function SavingsPlanner({
     return defaultPlan;
   }, planId);
   const { loading, error, savePlan } = usePlanManagement<SavingsPlan>();
-  const [calculatedPlan, setCalculatedPlan] = useState<SavingsPlan | null>(planId ? basePlan : null);
   const [targetUnit, setTargetUnit] = useState<'month' | 'year'>('month');
   const inheritedSettings = comparison ? comparison.settings : settings;
   const availablePlans = comparison ? comparison.plans : plans;
@@ -99,7 +98,7 @@ export default function SavingsPlanner({
       retirementAge: inheritedSettings.retirementAge,
     } : {}),
   };
-  const resultPlan = comparison?.starting ?? calculatedPlan;
+  const resultPlan = comparison?.starting ?? basePlan;
   const year = comparison?.year ?? new Date().getFullYear();
   const starting = resultPlan ? savingsResult(resultPlan, inheritedSettings, availablePlans, year) : null;
   const whatIf = comparison ? savingsResult(comparison.whatIf, inheritedSettings, availablePlans, year) : null;
@@ -128,11 +127,11 @@ export default function SavingsPlanner({
     if (["taxRate", "returnRate", "withdrawalRate"].includes(name)) {
       newValue = parseFloat(value) / 100; // Convert from percentage to decimal
     } else if (name === 'desiredIncome') {
-      newValue = Number(value) * (targetUnit === 'month' ? 12 : 1);
+      newValue = value === '' ? NaN : Number(targetUnit === 'month' ? annualMoney(value) : value);
     } else if (name === 'plannedMonthlySavings') {
       newValue = value === '' ? undefined : Number(value);
     } else if (!["planName", "goalType", "taxType", "futureTaxRateScenario", "linkedPortfolioIds"].includes(name)) {
-      newValue = Number(value);
+      newValue = value === '' ? NaN : Number(value);
     }
 
     setPlan(prev => ({
@@ -172,6 +171,7 @@ export default function SavingsPlanner({
   };
 
   const handleSave = async () => {
+    if ((comparison ? whatIf : starting)?.error) return;
     if (!user) {
       alert("Please sign in to save your plan");
       return;
@@ -194,20 +194,63 @@ export default function SavingsPlanner({
       <PlanSelector planType="savings" currentPlanId={planId || null} basePath="/savings" />
       {error && <p role="alert" className="text-rose-400 text-sm">{error}</p>}
       <div className="m-1">
-        <Card className="bg-card/60 backdrop-blur-md border border-deco-gold/20 shadow-2xl rounded-sm">
-          <CardHeader className="space-y-1 pb-4 border-b border-white/10">
-            <CardTitle className="text-2xl font-display font-semibold uppercase tracking-widest text-deco-gold">
-              Savings Planner
+        <Card className="border-border bg-card rounded-md">
+          <CardHeader className="space-y-1 p-4 border-b border-border sm:p-6">
+            <CardTitle as="h1" className="text-2xl font-display font-semibold text-foreground">
+              How much do I need to save?
             </CardTitle>
             <CardDescription className="text-muted-foreground font-light text-xs">
-              What do I need to save today for the retirement income I want?
+              Change your goal to see the estimated monthly savings needed.
             </CardDescription>
           </CardHeader>
-          <CardContent>
-          <fieldset disabled={loading} className="pt-6 space-y-6">
+          <CardContent className="px-4 sm:px-6">
+          <fieldset disabled={loading} className="pt-4 space-y-4">
+              <section aria-label="Edit and estimate" className="space-y-4">
+                <div className="grid min-w-0 gap-4 md:grid-cols-2 md:gap-6">
+                  <div className="min-w-0 space-y-3">
+                    {plan.details.goalType === 'income_stream' ? <>
+                      <div className="grid gap-2">
+                        <Label htmlFor="targetUnit" className="text-sm text-muted-foreground">Income target period</Label>
+                        <select id="targetUnit" value={targetUnit} onChange={event => setTargetUnit(event.target.value as 'month' | 'year')}
+                          className="min-h-11 w-full rounded-sm border border-input bg-secondary px-2 text-base">
+                          <option value="month">Monthly</option>
+                          <option value="year">Annual</option>
+                        </select>
+                      </div>
+                      <FormField isMoney key={targetUnit} label={`Desired ${targetUnit === 'month' ? 'Monthly' : 'Annual'} Income ($)`} name="desiredIncome"
+                        value={(plan.details.desiredIncome ?? 0) / (targetUnit === 'month' ? 12 : 1)} onChange={handleChange} />
+                    </> : <>
+                      <FormField isMoney label="Target Amount ($)" name="targetAmount" value={plan.details.targetAmount ?? 0} onChange={handleChange} placeholder="50000" />
+                    </>}
+                  </div>
+                  <div className="min-w-0 space-y-2" aria-live="polite" aria-label="Current savings estimate">
+                    <p className="text-sm text-muted-foreground">Estimated savings needed today</p>
+                    <output className="block font-display text-3xl font-semibold tabular-nums text-foreground break-words">{formatMoney((comparison ? whatIf : starting)?.monthlySavings)} <span className="text-base font-normal">/ month</span></output>
+                    <p className="text-sm">{starting && Number.isFinite(starting.years) ? `${starting.endAge !== null && Number.isFinite(starting.endAge) ? `Age ${starting.endAge}` : 'Target'} · ${year + starting.years}` : 'Review target date'} · Future dollars</p>
+                    <p className="text-sm text-muted-foreground">Required balance {formatMoney((comparison ? whatIf : starting)?.balance)} at the target date.</p>
+                    {comparison && <p className="text-sm">Starting estimate {formatMoney(starting?.monthlySavings)}/month. {monthlyChange(starting?.monthlySavings, whatIf?.monthlySavings, 'required savings')} Your starting point stays unchanged.</p>}
+                    {(comparison ? whatIf : starting)?.error && <p role="alert" className="text-sm text-error">{(comparison ? whatIf : starting)?.error}</p>}
+                  </div>
+                </div>
+                {comparison ? (
+                  <RetirementComparisonActions saving={loading} canSave={!!user && !isDemoMode && !!whatIf && !whatIf.error}
+                    reset={resetComparison} exit={exitComparison} save={handleSave} />
+                ) : (
+                  <div className="flex w-full flex-wrap items-center gap-2">
+                    <Button variant="outline" onClick={() => {
+                      beginComparison(settings, plans);
+                    }} disabled={loading || !!starting?.error}>Try a change</Button>
+                    <Button onClick={handleSave} disabled={loading || isDemoMode || !!starting?.error}>
+                      {loading ? 'Saving…' : plan.id === 'new' ? 'Save Plan' : 'Update Plan'}
+                    </Button>
+                  </div>
+                )}
+              </section>
             <PlanNameField value={plan.planName} onChange={handleChange} />
-            
-            <div className="mb-6 p-4 bg-slate-900/90 rounded-sm border border-deco-gold/30 shadow-sm flex items-center justify-between">
+            <details className="border-t border-border pt-3">
+              <summary className="cursor-pointer min-h-11 py-2 text-sm font-medium">Assumptions and plan details</summary>
+              <div className="space-y-4 pt-3">
+            <div className="mb-6 p-4 bg-secondary rounded-sm border border-deco-gold/30 shadow-sm flex items-center justify-between">
               <div>
                 <Label className="text-xs font-display uppercase tracking-widest text-deco-gold">Use Global Settings</Label>
                 <p className="text-xs text-muted-foreground">Sync Ages, Tax Rate, Return Rate, and Withdrawal Rate with your defaults.</p>
@@ -222,7 +265,7 @@ export default function SavingsPlanner({
 
             <div className="grid md:grid-cols-3 gap-6 mb-6">
               <div className="flex flex-col gap-1.5">
-                <Label className="text-sm font-medium text-slate-200">Goal Type</Label>
+                <Label className="text-sm font-medium text-foreground">Goal Type</Label>
                 <Select disabled={!!comparison} value={plan.details.goalType} onValueChange={(val) => handleSelectChange('goalType', val)}>
                   <SelectTrigger aria-label="Goal Type">
                     <SelectValue placeholder="Select Goal Type" />
@@ -235,7 +278,7 @@ export default function SavingsPlanner({
               </div>
 
               <div className="flex flex-col gap-1.5">
-                <Label className="text-sm font-medium text-slate-200">Tax Treatment</Label>
+                <Label className="text-sm font-medium text-foreground">Tax Treatment</Label>
                 <Select value={plan.details.taxType || 'preTax'} onValueChange={(val) => handleSelectChange('taxType', val)}>
                   <SelectTrigger aria-label="Tax Treatment">
                     <SelectValue placeholder="Select Tax Treatment" />
@@ -249,7 +292,7 @@ export default function SavingsPlanner({
 
               {plan.details.goalType === 'income_stream' && (
                 <div className="flex flex-col gap-1.5">
-                  <Label className="text-sm font-medium text-slate-200">Future Tax Rate Scenario</Label>
+                  <Label className="text-sm font-medium text-foreground">Future Tax Rate Scenario</Label>
                   <Select value={plan.details.futureTaxRateScenario || 'current'} onValueChange={(val) => handleSelectChange('futureTaxRateScenario', val)}>
                     <SelectTrigger aria-label="Future Tax Rate Scenario">
                       <SelectValue placeholder="Select Scenario" />
@@ -266,7 +309,7 @@ export default function SavingsPlanner({
               <div className="flex flex-col gap-2">
                 <Label className="text-xs font-display uppercase tracking-widest text-muted-foreground">Linked Portfolios</Label>
                 <p className="text-xs text-zinc-300">This standalone estimate uses the full linked balance and the goal’s return. The dashboard applies account shares, restrictions and account growth rates.</p>
-                <div className="flex flex-col gap-1.5 p-3 border border-white/20 rounded-sm bg-slate-950 max-h-40 overflow-y-auto">
+                <div className="flex flex-col gap-1.5 p-3 border border-white/20 rounded-sm bg-secondary max-h-40 overflow-y-auto">
                   {portfolios.length === 0 && (
                     <span className="text-xs text-muted-foreground italic">No portfolios available.</span>
                   )}
@@ -278,7 +321,7 @@ export default function SavingsPlanner({
                           type="checkbox" 
                           checked={isChecked} 
                           onChange={() => handlePortfolioToggle(p.id)}
-                          className="rounded border-white/20 bg-slate-900 w-4 h-4 text-deco-gold focus:ring-deco-gold"
+                          className="rounded border-white/20 bg-secondary w-4 h-4 text-deco-gold focus:ring-deco-gold"
                         />
                         <span className="font-medium text-white">{p.planName}</span>
                         {(p as any).details?.institution && <span className="text-xs text-muted-foreground">({(p as any).details.institution})</span>}
@@ -297,16 +340,6 @@ export default function SavingsPlanner({
             <div className="grid md:grid-cols-3 gap-4">
               {plan.details.goalType === 'income_stream' ? (
                 <>
-                  <div className="grid gap-2">
-                    <Label htmlFor="targetUnit" className="text-xs text-muted-foreground">Income target period</Label>
-                    <select id="targetUnit" value={targetUnit} onChange={event => setTargetUnit(event.target.value as 'month' | 'year')}
-                      className="h-9 rounded-sm border border-white/20 bg-slate-900 px-2 text-sm">
-                      <option value="month">Monthly</option>
-                      <option value="year">Annual</option>
-                    </select>
-                  </div>
-                  <FormField label={`Desired ${targetUnit === 'month' ? 'Monthly' : 'Annual'} Income ($)`} name="desiredIncome"
-                    value={(plan.details.desiredIncome ?? 0) / (targetUnit === 'month' ? 12 : 1)} onChange={handleChange} />
                   {!comparison && <>
                     <FormField label="Current Age" name="currentAge" value={effectiveDetails.currentAge ?? 30} onChange={handleChange} disabled={usesSettings} />
                     <FormField label="Retirement Age" name="retirementAge" value={effectiveDetails.retirementAge ?? 65} onChange={handleChange} disabled={usesSettings} />
@@ -315,45 +348,31 @@ export default function SavingsPlanner({
                 </>
               ) : (
                 <>
-                  <FormField label="Target Amount ($)" name="targetAmount" value={plan.details.targetAmount ?? 0} onChange={handleChange} placeholder="50000" />
+
                   {!comparison && <FormField label="Timeline (Years)" name="timelineYears" value={plan.details.timelineYears ?? 5} onChange={handleChange} /> }
                 </>
               )}
               
-              <FormField label="Current Balance ($)" name="currentBalance" value={plan.details.currentBalance ?? 0} onChange={handleChange} placeholder="25000" />
+              <FormField isMoney label="Current Balance ($)" name="currentBalance" value={plan.details.currentBalance ?? 0} onChange={handleChange} placeholder="25000" />
               <FormField label="Estimated Portfolio Return (%)" name="returnRate" value={effectiveDetails.returnRate ?? 0} onChange={handleChange} placeholder="8" isPercentage disabled={usesSettings} />
               {plan.details.goalType === 'income_stream' && plan.details.taxType !== 'postTax' && (
                 <FormField label="Retirement Tax Rate (%)" name="taxRate" value={effectiveDetails.taxRate ?? 0} onChange={handleChange} isPercentage disabled={usesSettings} />
               )}
-              <FormField label="Planned Savings per Month ($)" name="plannedMonthlySavings" value={plan.details.plannedMonthlySavings ?? ''} onChange={handleChange} placeholder="Optional" />
+              <FormField isMoney label="Planned Savings per Month ($)" name="plannedMonthlySavings" value={plan.details.plannedMonthlySavings ?? ''} onChange={handleChange} placeholder="Optional" />
             </div>
             
+              </div>
+            </details>
           </fieldset>
           </CardContent>
-          <CardFooter className="bg-slate-950/80 border-t border-white/10 py-4">
-            {comparison ? (
-              <RetirementComparisonActions saving={loading} canSave={!!user && !isDemoMode && !!whatIf && !whatIf.error}
-                reset={resetComparison} exit={exitComparison} save={handleSave} />
-            ) : (
-              <div className="flex w-full flex-wrap items-center gap-2">
-                <Button variant={calculatedPlan === basePlan ? "outline" : "default"} onClick={() => setCalculatedPlan(basePlan)}>{calculatedPlan ? 'Recalculate' : 'Calculate'}</Button>
-                <Button variant="outline" onClick={() => {
-                  setCalculatedPlan(basePlan);
-                  beginComparison(settings, plans);
-                }} disabled={loading}>Try a change</Button>
-                <Button onClick={handleSave} disabled={loading || isDemoMode}>
-                  {loading ? 'Saving…' : plan.id === 'new' ? 'Save Plan' : 'Update Plan'}
-                </Button>
-              </div>
-            )}
-          </CardFooter>
+
         </Card>
       </div>
 
       <div className="m-1">
-        <Card className="bg-card/60 backdrop-blur-md border border-deco-gold/20 shadow-2xl rounded-sm">
+        <Card className="border-border bg-card rounded-md">
           <CardHeader className="flex gap-3 border-b border-white/10">
-            <CardTitle className="text-2xl font-display font-semibold uppercase tracking-widest text-deco-gold">
+            <CardTitle as="h2" className="text-xl font-display font-semibold text-foreground">
               Savings Required
             </CardTitle>
             {starting && !starting.error && (
@@ -363,8 +382,6 @@ export default function SavingsPlanner({
             )}
           </CardHeader>
           <CardContent className="space-y-6 pt-6">
-            {starting?.error && <p role="alert" className="text-rose-400 text-sm">{starting.error}</p>}
-            {whatIf?.error && whatIf.error !== starting?.error && <p role="alert" className="text-rose-400 text-sm">{whatIf.error}</p>}
             {starting && (!starting.error || (whatIf && !whatIf.error)) && (
               <RetirementResults comparison={!!comparison} measures={measures} />
             )}

@@ -19,9 +19,9 @@ type Props = {
 };
 const format = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 const money = (x: number) => Number.isFinite(x) ? format.format(x) : 'Unavailable';
-const control = 'min-h-11 w-full min-w-0 rounded-sm border border-white/30 bg-zinc-950 px-3 text-base text-zinc-100';
-const button = 'min-h-11 rounded-sm border border-deco-gold/50 px-3 text-deco-gold hover:bg-deco-gold/10 disabled:opacity-50';
-const panel = 'min-w-0 rounded-sm border border-white/20 bg-card p-4 sm:p-6 space-y-4 text-sm [overflow-wrap:anywhere]';
+const control = 'min-h-11 w-full min-w-0 rounded-sm border border-input bg-secondary px-3 text-base text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
+const button = 'min-h-11 min-w-11 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-sm border border-input px-3 text-primary hover:bg-primary/10 disabled:opacity-50';
+const panel = 'min-w-0 rounded-sm border border-input bg-card p-4 sm:p-6 space-y-4 text-sm [overflow-wrap:anywhere]';
 const month = (date: string) => date.slice(0, 7);
 
 function Review({ settings, plans, facts, baseline, record, setRecord, dismiss, accept, locked, busy, error }: Props & {
@@ -66,11 +66,11 @@ function Review({ settings, plans, facts, baseline, record, setRecord, dismiss, 
       baseline.retirement.end.conservativeIncome / 12, after.retirement.end.conservativeIncome / 12]] : []),
     ...(account ? [[account.planName + ' at that date', path(baseline), path(after)]] : [])
   ] as [string, number, number][] : [];
-  return <section className={panel + ' border-deco-gold/60'} aria-label="Review household change">
-    <h3 ref={heading} tabIndex={-1} className="scroll-mt-40 font-display text-xl text-deco-gold">Review · {record.label}</h3>
+  return <section className={panel + ' border-primary/60'} aria-label="Review household change">
+    <h3 ref={heading} tabIndex={-1} className="scroll-mt-40 font-display text-xl text-primary">Review · {record.label}</h3>
     <p>{source?.planName} {account && account.id !== source?.id && ' → ' + account.planName} · {job ? 'New gross pay' : withdrawal ? 'One-time withdrawal' :
       record.channel === 'payroll' ? 'Payroll contribution' : 'Bank transfer'} · {money(record.grossMonthly)}{!withdrawal && ' per month'}</p>
-    <p className="text-zinc-300">This preview compares one change with the current household. Other unaccepted priorities are excluded. Monthly amounts apply at month end.</p>
+    <p className="text-muted-foreground">This preview compares one change with the current household. Other unaccepted priorities are excluded. Monthly amounts apply at month end.</p>
     <fieldset disabled={busy} className="grid min-w-0 gap-3 sm:grid-cols-2">
       <label>Effective month<input className={control} type="month" min={month(facts.asOf)} value={month(record.effectiveDate)}
         onChange={e => setRecord({ ...record, effectiveDate: e.target.value ? e.target.value + '-01' : '' })}/></label>
@@ -86,7 +86,7 @@ function Review({ settings, plans, facts, baseline, record, setRecord, dismiss, 
       {record.employeeCeiling !== undefined && ' · This job ' + money(record.employeeCeiling)}</p>}
     {record.allocation && <p>First deposit · {Object.entries(record.allocation).map(([k, v]) => k + ' ' + money(v)).join(' · ')}. The account’s growth assumption applies after deposit.</p>}
     {comparison.map(([label, before, next]) => <div key={label} className="border-t border-white/15 pt-2">
-      <p>{label}</p><p className="text-lg tabular-nums">{money(before)} → <span className="text-deco-gold">{money(next)}</span></p>
+      <p>{label}</p><p className="text-lg tabular-nums">{money(before)} → <span className="text-primary">{money(next)}</span></p>
     </div>)}
     {afterMonth && beforeMonth && record.kind === 'deposit' && <p>Monthly take-home cost · {money(beforeMonth.surplus - afterMonth.surplus)}
       {record.preTax && ' · Estimated tax savings ' + money(record.grossMonthly - beforeMonth.surplus + afterMonth.surplus)}</p>}
@@ -95,12 +95,12 @@ function Review({ settings, plans, facts, baseline, record, setRecord, dismiss, 
       if (next?.required == null || g.required == null || Math.abs(next.required - g.required) < .005) return null;
       return <p key={g.id}>{g.name} · Additional monthly requirement after scheduled changes · {money(g.required)} → {money(next.required)}</p>;
     })}
-    {Array.from(new Set(issues)).map(issue => <p role="alert" className="text-amber-200" key={issue}>{issue}</p>)}
-    {error && <p className="text-amber-200" role="alert">{error}</p>}
+    {Array.from(new Set(issues)).map(issue => <p role="alert" className="text-warning" key={issue}>{issue}</p>)}
+    {error && <p className="text-warning" role="alert">{error}</p>}
     <p>{locked ? 'Preview only. Sign in to a live account to save a household schedule.' : 'Adoption updates your household projection only. No money moves and no standalone plan changes.'}</p>
     <div className="flex flex-wrap gap-3">
       <button disabled={busy} className={button} onClick={dismiss}>Dismiss</button>
-      {!locked && <button className={button + ' bg-deco-gold/10'} disabled={busy || !!issues.length || !after} onClick={accept}>
+      {!locked && <button className={button + ' bg-primary/10'} disabled={busy || !!issues.length || !after} onClick={accept}>
         {busy ? 'Saving…' : 'Adopt into household'}</button>}
     </div>
   </section>;
@@ -110,6 +110,7 @@ export function HouseholdChanges(props: Props) {
   const { plans, settings, facts, readOnly } = props;
   const finance = useFinanceScope();
   const locked = !!readOnly || finance.scope.kind !== 'account';
+  const reviewTrigger = useRef<HTMLElement | null>(null);
   const [record, setRecord] = useState<HouseholdCommitment | null>(null);
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
@@ -156,7 +157,7 @@ export function HouseholdChanges(props: Props) {
   return <div className="space-y-4">
     {!!active.length && <section className={panel}>
       <h2 className="font-display text-xl">Household schedule</h2>
-      <p className="text-zinc-300">Reversing removes the change from the projection. Saved plans and actual account balances stay intact.</p>
+      <p className="text-muted-foreground">Reversing removes the change from the projection. Saved plans and actual account balances stay intact.</p>
       {active.map(r => <div key={r.proposalId} className="flex flex-wrap items-center justify-between gap-2 border-t border-white/15 pt-3">
         <div><strong>{r.label}</strong> · {money(r.grossMonthly)}{r.kind !== 'withdrawal' && '/mo'}
           <p>{month(r.effectiveDate)}{r.endDate && ' through ' + month(r.endDate)} · {r.channel === 'payroll' ? 'Payroll' : 'Bank'}
@@ -166,9 +167,9 @@ export function HouseholdChanges(props: Props) {
       {error && !record && <p role="alert">{error}</p>}
     </section>}
     <div hidden={!!record} className="space-y-4">
-      <NextDollarRecommendations facts={facts} onReview={review}/>
+      <NextDollarRecommendations facts={facts} onReview={(...args) => { reviewTrigger.current = document.activeElement as HTMLElement; review(...args); }}/>
       <details className={panel}>
-        <summary className="cursor-pointer font-display text-lg text-deco-gold">Schedule a pay change or withdrawal</summary>
+        <summary className="min-h-11 cursor-pointer py-2 font-display text-lg text-primary">Schedule a pay change or withdrawal</summary>
         <p>Preview an updated salary or a one-time expense from a selected taxable account. A goal deadline alone never withdraws money.</p>
         <div className="grid min-w-0 gap-3 sm:grid-cols-2">
           <label>Change<select className={control} value={event} onChange={e => {
@@ -177,11 +178,12 @@ export function HouseholdChanges(props: Props) {
           <label>Source<select className={control} value={sourceId} onChange={e => setSourceId(e.target.value)}>
             <option value="">Choose a source</option>{choices.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select></label>
-          <label>{event === 'job' ? 'New gross monthly pay' : 'Withdrawal amount'} ($)<input className={control} type="number" min="0" step=".01" value={amount} onChange={e => setAmount(e.target.value)}/></label>
+          <label>{event === 'job' ? 'New gross monthly pay' : 'Withdrawal amount'} ($)<input className={control} type="number" inputMode="decimal" min="0" step=".01" value={amount} onChange={e => setAmount(e.target.value)}/></label>
           <label>Purpose (optional)<input className={control} maxLength={100} value={purpose} onChange={e => setPurpose(e.target.value)}/></label>
         </div>
         <button className={button} disabled={!sourceId || !Number.isFinite(+amount) || +amount <= 0 || Math.round(+amount * 100) / 100 !== +amount}
           onClick={() => {
+            reviewTrigger.current = document.activeElement as HTMLElement;
             setError('');
             setRecord({ proposalId: crypto.randomUUID(), label: purpose.trim() || (event === 'job' ? 'Salary change' : 'Withdrawal'),
               kind: event, status: 'active', channel: event === 'job' ? 'payroll' : 'bank', sourceId,
@@ -190,7 +192,7 @@ export function HouseholdChanges(props: Props) {
           }}>Review schedule</button>
       </details>
     </div>
-    {record && <Review {...props} record={record} setRecord={setRecord} dismiss={() => { setError(''); setRecord(null); }}
+    {record && <Review {...props} record={record} setRecord={setRecord} dismiss={() => { setError(''); setRecord(null); requestAnimationFrame(() => reviewTrigger.current?.focus()); }}
       locked={locked} busy={busy} error={error} accept={() => save(record)}/>}
   </div>;
 }

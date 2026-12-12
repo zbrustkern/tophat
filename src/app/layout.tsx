@@ -25,14 +25,15 @@ export default function RootLayout({
         <PlanNavigationHistory />
         <Providers>
           <div className="flex min-h-screen">
+            <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-2 focus:z-50 focus:rounded-sm focus:bg-background focus:p-3 focus:text-foreground focus:outline focus:outline-2 focus:outline-ring">Skip to content</a>
             <NavBar />
             {/* Main content wrapper with proper offset and padding */}
-            <div className="min-w-0 flex-1 md:ml-64">
+            <div className="min-w-0 flex-1 lg:ml-64">
+              {/* Keep the banner below the compact mobile header. */}
+              <div className="h-14 lg:h-0" />
               <DemoBanner />
-              {/* Mobile header offset */}
-              <div className="h-14 md:h-0" />
               {/* Content container */}
-              <div className="max-w-6xl mx-auto p-4 md:py-6 md:px-8">
+              <div id="main-content" tabIndex={-1} className="max-w-6xl mx-auto p-[min(1rem,4vw)] md:py-6 md:px-8 scroll-mt-16">
                 {children}
               </div>
             </div>

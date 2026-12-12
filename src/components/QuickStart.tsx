@@ -11,11 +11,11 @@ import { goals, guestKey, previewStart, readGuestStart, startingDefaults, type S
 import type { GlobalSettings, IncomeChartData } from '@/types/chart';
 import { Button } from '@/components/ui/button';
 import { plannerPaths, planHref } from '@/hooks/usePlanNavigation';
+import { MoneyInput, annualMoney, moneyFormatter as usd } from '@/components/MoneyInput';
 
-const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2, minimumFractionDigits: 0 });
 const money = (n: number) => usd.format(n);
 const caption = 'text-[11px] uppercase tracking-[.15em] font-display text-zinc-400';
-const field = 'min-w-0 w-full rounded-sm border border-white/20 px-3 py-2 text-sm tabular-nums focus:border-deco-gold outline-none';
+const field = 'min-w-0 w-full rounded-sm border border-input px-3 py-2 text-base min-h-11 tabular-nums focus:border-primary';
 
 function Growth({ rows, alternate, opening }: { rows: IncomeChartData[]; alternate: IncomeChartData[]; opening: number }) {
   const id = useId().replaceAll(':', '');
@@ -44,6 +44,9 @@ export function QuickStart({ settings, onDone, finance }: { settings: GlobalSett
   const { scope, isCurrentScope } = finance;
   const router = useRouter();
   const [input, setInput] = useState(() => guestStart ?? startingDefaults(settings));
+  const [frequency, setFrequency] = useState(input.frequency);
+  const incomeDisplay = input.income === '' ? '' : Number(input.income) *
+    (frequency === input.frequency ? 1 : frequency === 'monthly' ? 1 / 12 : 12);
   const [importable, setImportable] = useState(false);
   const [imported, setImported] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -68,8 +71,9 @@ export function QuickStart({ settings, onDone, finance }: { settings: GlobalSett
     if (!conflict) setError('');
   }
   function numberField(key: Exclude<keyof StartingPoint, 'targets' | 'frequency'>, label: string, placeholder?: string) {
+    const Field = key === 'spending' || key === 'balance' ? MoneyInput : 'input';
     return <label className="block min-w-0 space-y-1.5 text-sm text-zinc-200">{label}
-      <input type="number" step="any" inputMode="decimal" className={field} value={input[key]} placeholder={placeholder}
+      <Field type="number" step="any" inputMode="decimal" className={field} value={input[key]} placeholder={placeholder}
         onChange={e => change({ [key]: e.target.value })}/>
     </label>;
   }
@@ -78,7 +82,13 @@ export function QuickStart({ settings, onDone, finance }: { settings: GlobalSett
     pending.current = true;
     setBusy(true);
     try {
-      if (scope.kind === 'guest') setGuestStart(input);
+      if (scope.kind === 'guest') {
+        // Keep the selected period when it represents exactly the same pay in whole cents.
+        // Otherwise keep the source amount, never the rounded text from the field.
+        const monthly = result.pay.details.income / 12;
+        const exact = Number.isSafeInteger(monthly * 100) && monthly * 12 === result.pay.details.income;
+        setGuestStart(frequency === 'monthly' && exact ? { ...input, frequency, income: String(monthly) } : input);
+      }
       else if (scope.kind === 'account' && db) {
         await createStartingPlans(db, scope.uid, result.plans, isCurrentScope);
         if (!isCurrentScope()) return;
@@ -106,7 +116,7 @@ export function QuickStart({ settings, onDone, finance }: { settings: GlobalSett
     <p className="mt-2 text-sm text-zinc-400">Start with a rough estimate. You can refine each number as you go.</p>
     {importable && !imported && <Button className="mt-3 whitespace-normal" variant="outline" onClick={() => {
       const guest = readGuestStart();
-      if (guest) { setInput(guest.input); setImported(true); }
+      if (guest) { setInput(guest.input); setFrequency(guest.input.frequency); setImported(true); }
       else setImportable(false);
     }}>Review guest estimates from this tab</Button>}
     <div className="mt-5 grid min-w-0 overflow-hidden rounded-md border border-deco-gold/30 bg-card lg:grid-cols-[1fr_1.05fr]">
@@ -115,18 +125,15 @@ export function QuickStart({ settings, onDone, finance }: { settings: GlobalSett
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label htmlFor="start-income" className="font-semibold">Gross pay</label>
             <div className="flex rounded-sm border border-white/15 p-0.5">
-              {(['annual', 'monthly'] as const).map(f => <button key={f} type="button" aria-pressed={input.frequency === f}
-                className={'px-3 py-1 text-xs capitalize ' + (input.frequency === f ? 'bg-white/15 text-white' : 'text-zinc-400')}
-                onClick={() => {
-                  if (f !== input.frequency) change({ frequency: f, income: input.income === '' ? '' :
-                    String(Number((Number(input.income) * (f === 'annual' ? 12 : 1 / 12)).toFixed(8))) });
-                }}>{f}</button>)}
+              {(['annual', 'monthly'] as const).map(f => <button key={f} type="button" aria-pressed={frequency === f}
+                className={'min-h-11 px-3 py-1 text-sm capitalize ' + (frequency === f ? 'bg-white/15 text-white' : 'text-zinc-400')}
+                onClick={() => setFrequency(f)}>{f}</button>)}
             </div>
           </div>
           <div className="relative">
             <span className="absolute left-4 top-3 text-xl text-deco-gold">$</span>
-            <input id="start-income" type="number" inputMode="decimal" min="0" step="any" value={input.income}
-              onChange={e => change({ income: e.target.value })} placeholder={input.frequency === 'annual' ? '90,000' : '7,500'}
+            <MoneyInput key={frequency} id="start-income" type="number" inputMode="decimal" min="0" step="any" value={incomeDisplay}
+              onChange={e => change({ income: frequency === 'monthly' ? annualMoney(e.target.value) : e.target.value, frequency: 'annual' })} placeholder={frequency === 'annual' ? '90,000' : '7,500'}
               className={field + ' py-3 pl-9 text-xl font-medium'}/>
           </div>
         </div>
@@ -161,7 +168,7 @@ export function QuickStart({ settings, onDone, finance }: { settings: GlobalSett
             })}
           </div>
           {goals.map(({ key, label, unit }) => input.targets[key] !== undefined && <label key={key} className="block space-y-1 text-xs">
-            {label} ($ {unit})<input className={field} type="number" inputMode="decimal" step="any" value={input.targets[key]}
+            {label} ($ {unit})<MoneyInput className={field} type="number" inputMode="decimal" step="any" value={input.targets[key]}
               placeholder="Choose an amount later" onChange={e => change({ targets: { ...input.targets, [key]: e.target.value } })}/>
           </label>)}
         </div>

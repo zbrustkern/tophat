@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useRetirementComparison } from '@/hooks/useRetirementComparison';
-import { RetirementComparisonActions, RetirementResults, type RetirementMeasure } from '@/components/RetirementResults';
+import { RetirementComparisonActions, RetirementResults, formatMoney, monthlyChange, type RetirementMeasure } from '@/components/RetirementResults';
 import { useAuth } from '@/contexts/AuthContext';
 import { usePlans } from "@/contexts/PlansContext";
 import { useSettings } from "@/contexts/SettingsContext";
@@ -17,7 +17,6 @@ import {
   Card,
   CardContent,
   CardDescription,
-  CardFooter,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -78,7 +77,6 @@ export default function IncomePlanner({
     return defaultPlan;
   }, planId);
   const { loading, error, savePlan } = usePlanManagement<IncomePlan>();
-  const [calculatedPlan, setCalculatedPlan] = useState<IncomePlan | null>(planId ? basePlan : null);
   const [comparisonPlanId, setComparisonPlanId] = useState('none');
   const inheritedSettings = comparison ? comparison.settings : settings;
   const usesSettings = plan.details.useGlobalSettings !== false && inheritedSettings !== null;
@@ -92,7 +90,7 @@ export default function IncomePlanner({
   };
   const currentAge = (usesSettings ? inheritedSettings.currentAge : undefined) ?? plan.details.currentAge ?? 30;
   const years = incomeYears(plan, inheritedSettings);
-  const resultPlan = comparison?.starting ?? calculatedPlan;
+  const resultPlan = comparison?.starting ?? basePlan;
   const year = comparison?.year ?? new Date().getFullYear();
   const starting = resultPlan ? incomeResult(resultPlan, inheritedSettings, year) : null;
   const savedComparison = !comparison && starting && !starting.error
@@ -122,7 +120,7 @@ export default function IncomePlanner({
     if (["raiseRate", "saveRate", "taxRate", "returnRate", "escalationRate", "employerMatchLimit", "employerMatchRate", "withdrawalRate", "retirementTaxRate"].includes(name)) {
       newValue = name === 'retirementTaxRate' && value === '' ? undefined : parseFloat(value) / 100;
     } else if (name !== "planName" && name !== "saveMode") {
-      newValue = Number(value);
+      newValue = value === '' ? NaN : Number(value);
     }
 
     setPlan(prev => ({
@@ -165,6 +163,7 @@ export default function IncomePlanner({
   };
 
   const handleSave = async () => {
+    if ((comparison ? whatIf : starting)?.error) return;
     if (!user) {
       alert("Please sign in to save your plan");
       return;
@@ -187,21 +186,81 @@ export default function IncomePlanner({
       <PlanSelector planType="income" currentPlanId={planId || null} basePath="/income" />
       {error && <p role="alert" className="text-rose-400 text-sm">{error}</p>}
       <div className="m-1">
-        <Card className="bg-card/60 backdrop-blur-md border border-deco-gold/20 shadow-2xl rounded-sm">
-          <CardHeader className="space-y-1 pb-4 border-b border-white/10">
-            <CardTitle className="text-2xl font-display font-semibold uppercase tracking-widest text-deco-gold">
-              Income Planner
+        <Card className="border-border bg-card rounded-md">
+          <CardHeader className="space-y-1 p-4 border-b border-border sm:p-6">
+            <CardTitle as="h1" className="text-2xl font-display font-semibold text-foreground">
+              What could my current savings provide?
             </CardTitle>
             <CardDescription className="text-muted-foreground font-light text-sm">
-              If I keep saving this way, what could I have in retirement?
+              Change how much you save to see the estimated income it could provide.
             </CardDescription>
           </CardHeader>
-          <CardContent>
-          <fieldset disabled={loading} className="pt-6 space-y-6">
+          <CardContent className="px-4 sm:px-6">
+          <fieldset disabled={loading} className="pt-4 space-y-4">
             {initialJob && <p className="text-sm text-teal-200">Starting with your household estimate. Enter the pay and balance for this job alone. Save, then choose which jobs replace the estimate on your dashboard.</p>}
+              <section aria-label="Edit and estimate" className="space-y-4">
+                <div className="grid min-w-0 gap-4 md:grid-cols-2 md:gap-6">
+                  <div className="min-w-0 space-y-3">
+                    <div className="grid w-full max-w-sm items-center gap-1.5">
+                      <Label htmlFor="saveMode" className="text-sm font-medium text-foreground">Savings Type</Label>
+                      <select
+                        id="saveMode"
+                        name="saveMode"
+                        value={plan.details.saveMode ?? 'rate'}
+                        onChange={handleChange}
+                        className="min-h-11 min-w-0 w-full rounded-sm border border-input bg-secondary px-3 py-2 text-base text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      >
+                        <option value="rate">Percentage of Income</option>
+                        <option value="fixed">Fixed Dollar Amount</option>
+                      </select>
+                    </div>
+                    {(plan.details.saveMode ?? 'rate') === 'rate' ? (
+                      <FormField
+                        label="Annual Savings Rate (%)"
+                        name="saveRate"
+                        value={plan.details.saveRate}
+                        onChange={handleChange}
+                        placeholder="20"
+                        isPercentage
+                      />
+                    ) : (
+                      <FormField isMoney
+                        label="Annual Savings Amount ($)"
+                        name="saveAmount"
+                        value={plan.details.saveAmount ?? 20000}
+                        onChange={handleChange}
+                        placeholder="20,000"
+                      />
+                    )}
+                  </div>
+                  <div className="min-w-0 space-y-2" aria-live="polite" aria-label="Current retirement estimate">
+                    <p className="text-sm text-muted-foreground">Estimated initial retirement income before tax</p>
+                    <output className="block font-display text-3xl font-semibold tabular-nums text-foreground break-words">{formatMoney((comparison ? whatIf : starting)?.grossMonthly)} <span className="text-base font-normal">/ month</span></output>
+                    <p className="text-sm">{Number.isFinite(currentAge + years) && Number.isFinite(years) ? `Age ${currentAge + years} · ${year + years}` : 'Review target date'} · Future dollars</p>
+                    <p className="text-sm text-muted-foreground">Saving {formatMoney((comparison ? whatIf : starting)?.monthlySavings)}/month today · Take-home {formatMoney((comparison ? whatIf : starting)?.takeHomeMonthly)}/month.</p>
+                    {comparison && <p className="text-sm">{monthlyChange(starting?.takeHomeMonthly, whatIf?.takeHomeMonthly, 'take-home pay')} {monthlyChange(starting?.grossMonthly, whatIf?.grossMonthly, 'retirement income')} Your starting point stays unchanged.</p>}
+                    {(comparison ? whatIf : starting)?.error && <p role="alert" className="text-sm text-error">{(comparison ? whatIf : starting)?.error}</p>}
+                  </div>
+                </div>
+                {comparison ? (
+                  <RetirementComparisonActions saving={loading} canSave={!!user && !isDemoMode && !!whatIf && !whatIf.error}
+                    reset={resetComparison} exit={exitComparison} save={handleSave} />
+                ) : (
+                  <div className="flex w-full flex-wrap items-center gap-2">
+                    <Button variant="outline" onClick={() => {
+                      beginComparison(settings, plans);
+                    }} disabled={loading || !!starting?.error}>Try a change</Button>
+                    <Button onClick={handleSave} disabled={loading || isDemoMode || !!starting?.error}>
+                      {loading ? 'Saving…' : plan.id === 'new' ? 'Save Plan' : 'Update Plan'}
+                    </Button>
+                  </div>
+                )}
+              </section>
             <PlanNameField value={plan.planName} onChange={handleChange} />
-            
-            <div className="mb-6 p-4 bg-slate-900/80 rounded-sm border border-deco-gold/30 shadow-sm flex items-center justify-between">
+            <details className="border-t border-border pt-3">
+              <summary className="cursor-pointer min-h-11 py-2 text-sm font-medium">Assumptions and plan details</summary>
+              <div className="space-y-4 pt-3">
+            <div className="mb-6 p-4 bg-secondary rounded-sm border border-deco-gold/30 shadow-sm flex items-center justify-between">
               <div>
                 <Label className="text-sm font-display uppercase tracking-widest text-deco-gold">Use Global Settings</Label>
                 <p className="text-xs text-muted-foreground mt-0.5">Sync Tax Rate, Return Rate, and Withdrawal Rate with your global defaults.</p>
@@ -216,7 +275,7 @@ export default function IncomePlanner({
 
             <div className="grid md:grid-cols-3 gap-4">
               <div className="grid w-full max-w-sm items-center gap-1.5">
-                <Label htmlFor="payorId" className="text-sm font-medium text-slate-200">Who earns this?</Label>
+                <Label htmlFor="payorId" className="text-sm font-medium text-foreground">Who earns this?</Label>
                 <select
                   id="payorId"
                   name="payorId"
@@ -227,7 +286,7 @@ export default function IncomePlanner({
                       details: { ...prev.details, payorId: e.target.value }
                     }));
                   }}
-                  className="flex h-10 w-full rounded-md border border-input bg-slate-900 text-white px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 border-white/20"
+                  className="min-h-11 min-w-0 w-full rounded-sm border border-input bg-secondary px-3 py-2 text-base text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                 >
                   <option value="Joint">Joint / All</option>
                   {inheritedSettings?.payors?.map(p => (
@@ -235,14 +294,14 @@ export default function IncomePlanner({
                   ))}
                 </select>
               </div>
-              <FormField
+              <FormField isMoney
                 label="Income in $/year"
                 name="income"
                 value={plan.details.income}
                 onChange={handleChange}
                 placeholder="100,000"
               />
-              <FormField
+              <FormField isMoney
                 label="Starting Balance $"
                 name="balance"
                 value={plan.details.balance}
@@ -280,37 +339,6 @@ export default function IncomePlanner({
                 placeholder="3"
                 isPercentage
               />
-              <div className="grid w-full max-w-sm items-center gap-1.5">
-                <Label htmlFor="saveMode" className="text-sm font-medium text-slate-200">Savings Type</Label>
-                <select
-                  id="saveMode"
-                  name="saveMode"
-                  value={plan.details.saveMode ?? 'rate'}
-                  onChange={handleChange}
-                  className="flex h-10 w-full rounded-md border border-input bg-slate-900 text-white px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 border-white/20"
-                >
-                  <option value="rate">Percentage of Income</option>
-                  <option value="fixed">Fixed Dollar Amount</option>
-                </select>
-              </div>
-              {(plan.details.saveMode ?? 'rate') === 'rate' ? (
-                <FormField
-                  label="Annual Savings Rate (%)"
-                  name="saveRate"
-                  value={plan.details.saveRate}
-                  onChange={handleChange}
-                  placeholder="20"
-                  isPercentage
-                />
-              ) : (
-                <FormField
-                  label="Annual Savings Amount ($)"
-                  name="saveAmount"
-                  value={plan.details.saveAmount ?? 20000}
-                  onChange={handleChange}
-                  placeholder="20,000"
-                />
-              )}
               <FormField
                 label="Payroll Tax Rate (%)"
                 name="taxRate"
@@ -338,15 +366,15 @@ export default function IncomePlanner({
               />
             </div>
             
-            <div className="mt-8 p-4 bg-slate-900 rounded-sm border border-white/20 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="mt-8 p-4 bg-secondary rounded-sm border border-white/20 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1">
                 <Label className="text-base font-semibold text-white">Auto-Escalate Savings (&quot;Save Your Raise&quot;)</Label>
-                <p className="text-sm text-slate-300">Automatically increase your savings rate every year as your income grows.</p>
+                <p className="text-sm text-muted-foreground">Automatically increase your savings rate every year as your income grows.</p>
               </div>
               <div className="flex flex-wrap items-center gap-4">
                 {(plan.details.autoEscalateSavings ?? true) && (
                   <div className="flex items-center gap-2">
-                    <Label htmlFor="escalationRate" className="text-sm font-medium text-slate-200">Increase by</Label>
+                    <Label htmlFor="escalationRate" className="text-sm font-medium text-foreground">Increase by</Label>
                     <div className="relative w-24">
                       <input
                         id="escalationRate"
@@ -357,7 +385,7 @@ export default function IncomePlanner({
                         onChange={handleChange}
                         step="0.5"
                       />
-                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-300 text-sm">%</span>
+                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm">%</span>
                     </div>
                   </div>
                 )}
@@ -390,7 +418,7 @@ export default function IncomePlanner({
                     <select
                       value={plan.details.disasterConfig.type || 'recession'}
                       onChange={(e) => handleDisasterChange('type', e.target.value)}
-                      className="flex h-10 w-full rounded-md border border-input bg-slate-900 text-white px-3 py-2 text-sm ring-offset-background border-rose-200"
+                      className="flex h-10 w-full rounded-md border border-input bg-secondary text-white px-3 py-2 text-sm ring-offset-background border-rose-200"
                     >
                       {Object.values(DISASTERS).map((d) => (
                         <option key={d.id} value={d.id}>{d.name}</option>
@@ -407,7 +435,7 @@ export default function IncomePlanner({
                     <select
                       value={plan.details.disasterConfig.startYear ?? 'random'}
                       onChange={(e) => handleDisasterChange('startYear', e.target.value === 'random' ? 'random' : Number(e.target.value))}
-                      className="flex h-10 w-full rounded-md border border-input bg-slate-900 text-white px-3 py-2 text-sm ring-offset-background border-rose-200"
+                      className="flex h-10 w-full rounded-md border border-input bg-secondary text-white px-3 py-2 text-sm ring-offset-background border-rose-200"
                     >
                       <option value="random">Random (Surprise Me!)</option>
                       <option value="0">Year 1 (Immediate)</option>
@@ -419,33 +447,19 @@ export default function IncomePlanner({
                 </div>
               )}
             </div>
+              </div>
+            </details>
           </fieldset>
           </CardContent>
-          <CardFooter className="bg-slate-950/80 border-t border-white/10 py-4">
-            {comparison ? (
-              <RetirementComparisonActions saving={loading} canSave={!!user && !isDemoMode && !!whatIf && !whatIf.error}
-                reset={resetComparison} exit={exitComparison} save={handleSave} />
-            ) : (
-              <div className="flex w-full flex-wrap items-center gap-2">
-                <Button variant={calculatedPlan === basePlan ? "outline" : "default"} onClick={() => setCalculatedPlan(basePlan)}>{calculatedPlan ? 'Recalculate' : 'Calculate'}</Button>
-                <Button variant="outline" onClick={() => {
-                  setCalculatedPlan(basePlan);
-                  beginComparison(settings, plans);
-                }} disabled={loading}>Try a change</Button>
-                <Button onClick={handleSave} disabled={loading || isDemoMode}>
-                  {loading ? 'Saving…' : plan.id === 'new' ? 'Save Plan' : 'Update Plan'}
-                </Button>
-              </div>
-            )}
-          </CardFooter>
+
         </Card>
       </div>
 
       <div className="m-1">
-        <Card className="bg-card/60 backdrop-blur-md border border-deco-gold/20 shadow-2xl rounded-sm">
+        <Card className="border-border bg-card rounded-md">
           <CardHeader className="flex flex-col sm:flex-row gap-3 justify-between sm:items-center border-b border-white/10">
             <div>
-              <CardTitle className="text-2xl font-display font-semibold uppercase tracking-widest text-deco-gold">
+              <CardTitle as="h2" className="text-xl font-display font-semibold text-foreground">
                 Retirement Projection
               </CardTitle>
               {starting && !starting.error && (
@@ -458,7 +472,7 @@ export default function IncomePlanner({
               <div className="flex items-center gap-2">
                 <Label htmlFor="comparePlan">Compare with saved plan</Label>
                 <select id="comparePlan" value={comparisonPlanId} onChange={event => setComparisonPlanId(event.target.value)}
-                  className="h-8 rounded-sm border border-white/10 bg-slate-950 px-2 text-xs">
+                  className="h-8 rounded-sm border border-white/10 bg-secondary px-2 text-xs">
                   <option value="none">None</option>
                   {plans.filter(saved => saved.planType === 'income' && saved.id !== plan.id).map(saved => (
                     <option key={saved.id} value={saved.id}>{saved.planName}</option>
@@ -468,8 +482,6 @@ export default function IncomePlanner({
             )}
           </CardHeader>
           <CardContent className="pt-6 flex flex-col gap-6">
-            {starting?.error && <p role="alert" className="text-rose-400 text-sm">{starting.error}</p>}
-            {whatIf?.error && whatIf.error !== starting?.error && <p role="alert" className="text-rose-400 text-sm">{whatIf.error}</p>}
             {starting && (!starting.error || (whatIf && !whatIf.error)) && (
               <RetirementResults comparison={!!whatIf} measures={measures} alternativeLabel={savedComparison?.planName} />
             )}

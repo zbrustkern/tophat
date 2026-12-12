@@ -133,12 +133,12 @@ function AdminConsole() {
     <main className="bg-deco-pattern min-h-screen space-y-8 pb-16">
       <header className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-6">
         <div>
-          <h1 className="flex items-center gap-3 font-display text-3xl font-semibold uppercase tracking-widest text-deco-gold">
+          <h1 className="flex items-center gap-3 font-display text-3xl font-semibold text-foreground">
             <ShieldCheck className="h-8 w-8" /> Admin Console
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">Manage subscription access for existing accounts. License key issuance is unavailable here.</p>
         </div>
-        <Button variant="outline" className="border-deco-gold/40" onClick={() => toggleDemoMode(true)}>
+        <Button variant="outline" className="border-primary/40" onClick={() => toggleDemoMode(true)}>
           <Eye className="mr-2 h-4 w-4" /> Activate Demo Profile
         </Button>
       </header>
@@ -146,21 +146,21 @@ function AdminConsole() {
       {users && (
         <dl className="grid gap-4 sm:grid-cols-3">
           {metrics.map(({ label, value }) => (
-            <div key={label} className="rounded-sm border border-deco-gold/20 bg-card/60 p-4">
-              <dt className="font-display text-xs uppercase tracking-widest text-muted-foreground">{label}</dt>
-              <dd className="mt-1 text-3xl font-bold text-deco-gold">{value}</dd>
+            <div key={label} className="rounded-sm border border-primary/20 bg-card p-4">
+              <dt className="font-display text-sm uppercase tracking-widest text-muted-foreground">{label}</dt>
+              <dd className="mt-1 text-3xl font-bold text-primary">{value}</dd>
             </div>
           ))}
         </dl>
       )}
 
-      <Card className="rounded-sm border border-deco-gold/30 bg-card/60 backdrop-blur-md">
+      <Card className="rounded-sm border border-primary/30 bg-card ">
         <CardHeader className="flex flex-col items-start justify-between gap-4 border-b border-white/10 pb-4 sm:flex-row sm:items-center">
           <div>
-            <CardTitle className="flex items-center gap-2 font-display text-xl uppercase tracking-widest text-deco-gold">
+            <CardTitle className="flex items-center gap-2 font-display text-xl text-primary">
               <Users className="h-5 w-5" /> User Account Directory
             </CardTitle>
-            <CardDescription className="mt-1 text-xs text-muted-foreground">
+            <CardDescription className="mt-1 text-sm text-muted-foreground">
               View account roles and change paid access.
             </CardDescription>
           </div>
@@ -175,7 +175,7 @@ function AdminConsole() {
                     placeholder="Search user email"
                     value={searchTerm}
                     onChange={event => setSearchTerm(event.target.value)}
-                    className="border-white/20 bg-slate-900 pl-9 text-white"
+                    className="border-input bg-secondary pl-9 text-foreground"
                   />
                 </div>
               )}
@@ -188,7 +188,7 @@ function AdminConsole() {
 
         <CardContent className="space-y-4 pt-6">
           {notice && (
-            <p role={notice.kind} className={notice.kind === 'alert' ? 'text-sm text-rose-300' : 'text-sm text-emerald-300'}>
+            <p role={notice.kind} className={notice.kind === 'alert' ? 'text-sm text-error' : 'text-sm text-success'}>
               {notice.message}
             </p>
           )}
@@ -198,7 +198,7 @@ function AdminConsole() {
           )}
           {directory.state === 'error' && (
             <div className="space-y-3">
-              <p role="alert" className="text-sm text-rose-300">Could not load the account directory. {directory.message}</p>
+              <p role="alert" className="text-sm text-error">Could not load the account directory. {directory.message}</p>
               <Button type="button" variant="outline" disabled={changingRole} onClick={refreshDirectory}>
                 Retry Directory
               </Button>
@@ -209,10 +209,10 @@ function AdminConsole() {
             <p className="text-sm text-muted-foreground">No accounts match that email search.</p>
           )}
           {filteredUsers.length > 0 && (
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-left text-xs">
+            <div className="overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" role="region" aria-label="User Account Directory" tabIndex={0}>
+              <table className="w-full border-collapse text-left text-sm">
                 <thead>
-                  <tr className="border-b border-white/10 font-display text-[10px] uppercase tracking-widest text-muted-foreground">
+                  <tr className="border-b border-white/10 font-display text-sm uppercase tracking-widest text-muted-foreground">
                     <th scope="col" className="p-3">User Email</th>
                     <th scope="col" className="p-3">Role</th>
                     <th scope="col" className="p-3">Joined Date</th>
@@ -223,12 +223,12 @@ function AdminConsole() {
                 <tbody className="divide-y divide-white/5">
                   {filteredUsers.map(account => (
                     <tr key={account.id} className="transition-colors hover:bg-white/5">
-                      <td className="p-3 font-medium text-white">{account.email}</td>
+                      <td className="p-3 font-medium text-foreground">{account.email}</td>
                       <td className="p-3">
-                        <span className={`inline-flex items-center rounded border px-2 py-0.5 font-display text-[10px] font-semibold uppercase tracking-wider ${
-                          account.role === 'admin' ? 'border-deco-gold/40 bg-deco-gold/20 text-deco-gold' :
-                          account.role === 'paid' ? 'border-emerald-500/40 bg-emerald-500/20 text-emerald-300' :
-                          'border-slate-600 bg-slate-700/50 text-slate-300'
+                        <span className={`inline-flex items-center rounded border px-2 py-0.5 font-display text-sm font-semibold uppercase tracking-wider ${
+                          account.role === 'admin' ? 'border-primary/40 bg-primary/20 text-primary' :
+                          account.role === 'paid' ? 'border-emerald-500/40 bg-emerald-500/20 text-success' :
+                          'border-input bg-secondary text-muted-foreground'
                         }`}>
                           {account.role}
                         </span>
@@ -242,7 +242,7 @@ function AdminConsole() {
                             variant="outline"
                             disabled={changingRole}
                             onClick={() => void handleUpdateRole(account, 'paid')}
-                            className="h-7 border-emerald-500/40 font-display text-[10px] uppercase tracking-wider text-emerald-400 hover:bg-emerald-500/10"
+                            className="min-h-11 h-auto border-emerald-500/40 font-display text-sm uppercase tracking-wider text-success hover:bg-emerald-500/10"
                           >
                             {account.role === 'admin' ? 'Set Role to Paid' : 'Upgrade to Paid'}
                           </Button>
@@ -253,7 +253,7 @@ function AdminConsole() {
                             variant="outline"
                             disabled={changingRole}
                             onClick={() => void handleUpdateRole(account, 'free')}
-                            className="h-7 border-slate-600 font-display text-[10px] uppercase tracking-wider text-slate-400 hover:bg-slate-800"
+                            className="min-h-11 h-auto border-input font-display text-sm uppercase tracking-wider text-muted-foreground hover:bg-secondary"
                           >
                             Demote to Free
                           </Button>
@@ -281,9 +281,9 @@ export default function AdminPage() {
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-deco-pattern p-8">
-      <Card className="max-w-md rounded-sm border border-rose-500/30 bg-card/60 text-center backdrop-blur-md">
+      <Card className="max-w-md rounded-sm border border-rose-500/30 bg-card text-center ">
         <CardHeader>
-          <CardTitle className="flex items-center justify-center gap-2 font-display text-xl uppercase tracking-wider text-rose-400">
+          <CardTitle className="flex items-center justify-center gap-2 font-display text-xl text-error">
             <AlertTriangle className="h-6 w-6" /> Access Restricted
           </CardTitle>
           <CardDescription className="text-sm text-muted-foreground">
@@ -291,8 +291,8 @@ export default function AdminPage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <p className="text-xs text-muted-foreground">
-            <span className="font-semibold text-white">{user?.email || 'Signed out'}</span> · <span className="uppercase text-deco-gold">{role}</span>
+          <p className="text-sm text-muted-foreground">
+            <span className="font-semibold text-foreground">{user?.email || 'Signed out'}</span> · <span className="uppercase text-primary">{role}</span>
           </p>
         </CardContent>
       </Card>

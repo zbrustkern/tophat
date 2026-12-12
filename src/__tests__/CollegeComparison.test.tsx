@@ -42,6 +42,30 @@ beforeEach(() => {
 });
 
 describe('College comparison', () => {
+  it('pairs monthly cost with the enrollment change, gap and a fixed starting point', () => {
+    render(<CollegePlanner planId="A" />);
+    click('Try a change');
+    const panel = screen.getByRole('region', { name: 'College comparison' });
+    expect(panel).toHaveFocus();
+    expect(panel).toHaveTextContent('No change at enrollment');
+    input('Monthly deposit ($)', '500');
+    expect(panel).toHaveTextContent('$400 more each month');
+    expect(panel).toHaveTextContent('$48,000 more at enrollment');
+    expect(panel).toHaveTextContent('$60,000 · Goal met');
+    expect(panel).toHaveTextContent('$100/mo → $12,000');
+    input('Monthly deposit ($)', '0');
+    expect(panel).toHaveTextContent('$60,000 still needed');
+    expect(panel).toHaveTextContent('$100 less each month');
+    input('Adjust monthly deposit', '800');
+    expect(panel).toHaveTextContent('$36,000 above goal');
+    input('Monthly deposit ($)', '');
+    expect(panel).toHaveTextContent(/nonnegative/);
+    expect(panel).not.toHaveTextContent('NaN');
+    click('Reset');
+    expect(panel).toHaveTextContent('No change each month');
+    expect(fixture.savePlan).not.toHaveBeenCalled();
+  });
+
   it('freezes the baseline, preserves a cancelled exit, restores exact inputs, and never writes on exit', () => {
     const mounted = render(<CollegePlanner planId="A" />);
     click('Try a change');

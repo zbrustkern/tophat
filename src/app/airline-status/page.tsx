@@ -15,7 +15,7 @@ import Link from 'next/link';
 export default function AirlineStatusPage() {
   const { isAccount, profile, isSaving, feedback, saveProfile } = useWalletProfile();
   const [hydrated, setHydrated] = useState(false);
-  
+
   const [manualSpend, setManualSpend] = useState<MonthlySpend>(EMPTY_SPEND);
   const [spendSource, setSpendSource] = useState<'manual' | 'wallet' | null>(null);
   const hasSavedWallet = !!profile?.spend;
@@ -63,10 +63,10 @@ export default function AirlineStatusPage() {
   const results = calculateAirline();
   const pointUnit = targetAirline === 'united' ? 'PQP' : 'LP';
   const annualCost = results.opportunityCost + results.additionalAnnualFee;
-  const formatCurrency = (val: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(val);
+  const formatCurrency = (val: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(val);
 
   return (
-    <div className="container mx-auto p-4 sm:p-6 lg:p-8 space-y-8 mt-16 max-w-7xl">
+    <div className="container mx-auto p-4 sm:p-6 lg:p-8 space-y-8 mt-16 max-w-6xl">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold tracking-tight text-foreground">Airline Status Optimizer</h1>
@@ -76,7 +76,7 @@ export default function AirlineStatusPage() {
           <Button
             onClick={() => saveProfile({ targetCardId, targetTierReq, targetAirline, organicStatus, airlineSpendSource: source, airlineManualSpend: manualSpend })}
             disabled={isSaving || !profile || !hydrated}
-            className="bg-slate-900 text-white shrink-0"
+            className="shrink-0"
           >
             {isSaving ? "Saving..." : "Save Airline Targets"}
           </Button>
@@ -84,50 +84,52 @@ export default function AirlineStatusPage() {
       </div>
 
       {feedback && (
-        <p role={feedback.failed ? 'alert' : 'status'} className={feedback.failed ? 'text-sm text-rose-300' : 'text-sm text-muted-foreground'}>
+        <p role={feedback.failed ? 'alert' : 'status'} className={feedback.failed ? 'text-sm text-error' : 'text-sm text-muted-foreground'}>
           {feedback.message}
         </p>
       )}
 
       <div className="grid lg:grid-cols-12 gap-8">
-        
+
         {/* INPUTS COLUMN */}
         <fieldset disabled={isAccount && !hydrated && !feedback?.failed} className="min-w-0 lg:col-span-4 space-y-6">
-          <Card className="border-t-4 border-t-purple-500">
+          <Card>
             <CardHeader className="pb-2">
               <CardTitle>The Goal</CardTitle>
-              <p className="text-xs text-slate-500">What airline status are you trying to hit?</p>
+              <p className="text-sm text-muted-foreground">What airline status are you trying to hit?</p>
             </CardHeader>
             <CardContent className="space-y-4 pt-4">
               <div className="space-y-2">
-                <Label>Target Airline</Label>
-                <div className="flex gap-2">
-                  <Button 
-                    variant={targetAirline === 'united' ? 'default' : 'outline'}
+                <Label id="airline-choice-label">Target Airline</Label>
+                <div role="group" aria-labelledby="airline-choice-label" className="flex flex-wrap gap-2">
+                  <Button
+                    aria-pressed={targetAirline === 'united'}
+                    variant="outline"
                     onClick={() => {
                       setTargetAirline('united');
                       setTargetCardId('united-club-infinite');
                       setTargetTierReq(8000);
                     }}
-                    className="flex-1"
+                    className="flex-1 aria-pressed:border-primary aria-pressed:bg-secondary"
                   >United</Button>
-                  <Button 
-                    variant={targetAirline === 'american' ? 'default' : 'outline'}
+                  <Button
+                    aria-pressed={targetAirline === 'american'}
+                    variant="outline"
                     onClick={() => {
                       setTargetAirline('american');
                       setTargetCardId('citi-aa-exec');
                       setTargetTierReq(75000);
                     }}
-                    className="flex-1"
+                    className="flex-1 aria-pressed:border-primary aria-pressed:bg-secondary"
                   >American</Button>
                 </div>
               </div>
 
               <div className="space-y-2">
                 <Label htmlFor="airline-target-tier">Target Tier</Label>
-                <select 
+                <select
                   id="airline-target-tier"
-                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
+                  className="flex min-h-11 w-full min-w-0 rounded border border-input bg-secondary px-3 py-2 text-base text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                   value={targetTierReq}
                   onChange={e => setTargetTierReq(Number(e.target.value))}
                 >
@@ -138,24 +140,25 @@ export default function AirlineStatusPage() {
               </div>
 
               <div className="space-y-2">
-                <div className="flex justify-between items-center">
+                <div className="flex flex-wrap justify-between items-center gap-2">
                   <Label htmlFor="airline-flying-points">Expected {pointUnit} from flying</Label>
-                  <span className="text-xs text-slate-400">Exclude card spend</span>
+                  <span id="airline-flying-help" className="text-sm text-muted-foreground">Exclude card spend</span>
                 </div>
-                <Input 
+                <Input
                   id="airline-flying-points"
-                  type="number" 
+                  aria-describedby="airline-flying-help"
+                  type="number" inputMode="decimal"
                   min={0}
-                  value={organicStatus[targetAirline]} 
+                  value={organicStatus[targetAirline]}
                   onChange={e => setOrganicStatus({...organicStatus, [targetAirline]: Math.max(0, Number(e.target.value))})}
                 />
               </div>
 
               <div className="space-y-2 pt-4 border-t">
                 <Label htmlFor="airline-target-card">Co-Branded Card to Evaluate</Label>
-                <select 
+                <select
                   id="airline-target-card"
-                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
+                  className="flex min-h-11 w-full min-w-0 rounded border border-input bg-secondary px-3 py-2 text-base text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                   value={targetCardId}
                   onChange={e => setTargetCardId(e.target.value)}
                 >
@@ -166,31 +169,32 @@ export default function AirlineStatusPage() {
               </div>
             </CardContent>
           </Card>
-          
-          <Card className="border-t-4 border-t-slate-500 bg-slate-50">
+
+          <Card className="bg-secondary">
             <CardHeader className="pb-2">
-              <CardTitle className="text-sm text-slate-900">Monthly Spend</CardTitle>
+              <CardTitle className="text-sm text-foreground">Monthly Spend</CardTitle>
+              <p id="airline-spend-unit" className="text-sm text-muted-foreground">US dollars per month.</p>
             </CardHeader>
-            <CardContent className="space-y-3 text-slate-900">
+            <CardContent className="space-y-3 text-foreground">
               {hasSavedWallet && (
                 <div className="space-y-1">
                   <Label htmlFor="airline-spend-source">Spend source</Label>
-                  <select id="airline-spend-source" className="block w-full rounded-md border bg-white p-2 text-sm" value={source} onChange={e => setSpendSource(e.target.value as 'manual' | 'wallet')}>
+                  <select id="airline-spend-source" className="block min-h-11 w-full min-w-0 rounded border border-input bg-secondary p-2 text-base text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" value={source} onChange={e => setSpendSource(e.target.value as 'manual' | 'wallet')}>
                     <option value="wallet">Saved Wallet</option>
                     <option value="manual">Manual estimate</option>
                   </select>
                 </div>
               )}
               {source === 'wallet' ? (
-                <Link href="/wallet" className="text-sm text-blue-700 hover:underline">Edit Wallet Profile</Link>
+                <Link href="/wallet" className="inline-flex min-h-11 items-center text-sm text-primary underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Edit Wallet Profile</Link>
               ) : (
                 <>
-                  <p className="text-xs text-slate-600">Enter your own spend. This estimate starts with no existing cards and values miles at {DEFAULT_POINT_VALUES.mileValue * 100}¢ each.</p>
+                  <p className="text-sm text-muted-foreground">Enter your own spend. This estimate starts with no existing cards and values miles at {DEFAULT_POINT_VALUES.mileValue * 100}¢ each.</p>
                   <div className="grid grid-cols-2 gap-2">
                     {SPEND_CATEGORIES.map(category => (
                       <div key={category}>
                         <Label htmlFor={`airline-spend-${category}`} className="capitalize">{category}</Label>
-                        <Input id={`airline-spend-${category}`} type="number" min={0} className="bg-white" value={manualSpend[category]} onChange={e => {
+                        <Input id={`airline-spend-${category}`} type="number" inputMode="decimal" min={0} step="any" aria-describedby="airline-spend-unit" value={manualSpend[category]} onChange={e => {
                           setSpendSource('manual');
                           setManualSpend({ ...manualSpend, [category]: Math.max(0, Number(e.target.value)) });
                         }} />
@@ -204,40 +208,40 @@ export default function AirlineStatusPage() {
         </fieldset>
 
         {/* RESULTS COLUMN */}
-        <div className="lg:col-span-8 space-y-6">
-          <Card className="border-2 shadow-md">
-            <CardHeader className="bg-slate-50 border-b pb-4">
-              <CardTitle className="text-xl text-slate-900">Opportunity Cost Analysis</CardTitle>
-              <p className="text-sm text-slate-600">Compares whole-category spending shifts using your flying points and the card’s spend-based earning rate and cap.</p>
+        <div className="min-w-0 lg:col-span-8 space-y-6">
+          <Card>
+            <CardHeader className="bg-secondary border-b pb-4">
+              <CardTitle className="text-xl text-foreground">Opportunity Cost Analysis</CardTitle>
+              <p className="text-sm text-muted-foreground">Compares whole-category spending shifts using your flying points and the card’s spend-based earning rate and cap.</p>
             </CardHeader>
-            <CardContent className="p-6 space-y-8">
-              
+            <CardContent className="p-4 sm:p-6 space-y-6">
+
               {/* Top Level Summary */}
               <div className="grid md:grid-cols-2 gap-6">
-                <div className="p-6 bg-slate-50 rounded-xl border">
-                  <h3 className="text-sm font-bold text-slate-500 uppercase tracking-wider mb-4">Current Trajectory</h3>
+                <div className="p-4 sm:p-6 bg-secondary rounded-md border">
+                  <h3 className="text-sm font-medium text-muted-foreground mb-4">Current Trajectory</h3>
                   <div className="space-y-4">
                     <div>
-                      <p className="text-2xl font-bold text-slate-900">{results.baselineTier || 'No Status'}</p>
-                      <p className="text-sm text-slate-500">{results.baselinePoints.toLocaleString()} {targetAirline === 'united' ? 'PQP' : 'LP'}</p>
+                      <p className="text-2xl font-bold text-foreground">{results.baselineTier || 'No Status'}</p>
+                      <p className="text-sm text-muted-foreground">{results.baselinePoints.toLocaleString()} {targetAirline === 'united' ? 'PQP' : 'LP'}</p>
                     </div>
                     <div>
-                      <p className="text-xl font-bold text-green-700">{formatCurrency(results.baselineYield)}</p>
-                      <p className="text-sm text-slate-600">Current Annual Rewards</p>
+                      <p className="text-xl font-bold text-foreground">{formatCurrency(results.baselineYield)}</p>
+                      <p className="text-sm text-muted-foreground">Current Annual Rewards</p>
                     </div>
                   </div>
                 </div>
 
-                <div className="p-6 bg-purple-50 rounded-xl border border-purple-100">
-                  <h3 className="text-sm font-bold text-purple-700 uppercase tracking-wider mb-4">Modeled Status</h3>
+                <div className="p-4 sm:p-6 bg-secondary rounded-md border border-border">
+                  <h3 className="text-sm font-medium text-foreground mb-4">Modeled Status</h3>
                   <div className="space-y-4">
                     <div>
-                      <p className="text-2xl font-bold text-purple-900">{results.newTier || 'No Status'}</p>
-                      <p className="text-sm text-purple-600">{results.newPoints.toLocaleString()} {targetAirline === 'united' ? 'PQP' : 'LP'}</p>
+                      <p className="text-2xl font-bold text-foreground">{results.newTier || 'No Status'}</p>
+                      <p className="text-sm text-muted-foreground">{results.newPoints.toLocaleString()} {targetAirline === 'united' ? 'PQP' : 'LP'}</p>
                     </div>
                     <div>
-                      <p className="text-xl font-bold text-slate-700">{formatCurrency(results.newYield)}</p>
-                      <p className="text-sm text-purple-600">Annual Rewards After Shifts</p>
+                      <p className="text-xl font-bold text-foreground">{formatCurrency(results.newYield)}</p>
+                      <p className="text-sm text-muted-foreground">Annual Rewards After Shifts</p>
                     </div>
                   </div>
                 </div>
@@ -249,13 +253,13 @@ export default function AirlineStatusPage() {
                   : results.shifts.length > 0 ? 'The modeled shifts reach your target.' : 'You already meet the target with your current inputs.'}
               </p>
 
-              <div className="p-6 rounded-xl text-center border-2 border-red-100 bg-red-50/50 shadow-inner">
-                <p className="text-sm text-red-800 font-bold tracking-wide uppercase mb-2">{annualCost < 0 ? 'Annual Value Gain' : 'Annual Opportunity Cost'}</p>
+              <div className="p-4 sm:p-6 rounded-md text-center border-2 border-border bg-background ">
+                <p className="text-sm text-muted-foreground font-medium mb-2">{annualCost < 0 ? 'Annual Value Gain' : 'Annual Opportunity Cost'}</p>
                 <div className="flex flex-col items-center justify-center">
-                  <p className="text-5xl font-black text-red-600">
+                  <p className="text-2xl sm:text-4xl font-semibold tabular-nums text-foreground">
                     {formatCurrency(Math.abs(annualCost))}
                   </p>
-                  <p className="text-sm text-red-800 mt-2 max-w-md">
+                  <p className="text-sm text-muted-foreground mt-2 max-w-md">
                     Annual rewards change {formatCurrency(results.newYield - results.baselineYield)} · Additional card fee {formatCurrency(results.additionalAnnualFee)}
                   </p>
                 </div>
@@ -267,13 +271,13 @@ export default function AirlineStatusPage() {
                   <h4 className="font-semibold mb-4 border-b pb-2">{results.statusGap > 0 ? 'Shifts for the Best Modeled Result' : 'Spend Shifts That Reach the Target'}</h4>
                   <div className="space-y-3">
                     {results.shifts.map(shift => (
-                      <div key={shift.category} className="flex justify-between items-center text-sm p-3 bg-slate-50 rounded border">
+                      <div key={shift.category} className="flex flex-wrap justify-between items-center gap-3 text-sm p-3 bg-secondary rounded border">
                         <div>
-                          <p className="font-medium capitalize text-slate-900">Shift {shift.category} Spend</p>
+                          <p className="font-medium capitalize text-foreground">Shift {shift.category} Spend</p>
                         </div>
                         <div className="text-right">
-                          <p className="font-bold text-purple-700">{formatCurrency(shift.amountShifted)}</p>
-                          <p className="text-xs text-slate-500">to Co-Branded Card</p>
+                          <p className="font-bold text-foreground">{formatCurrency(shift.amountShifted)}</p>
+                          <p className="text-sm text-muted-foreground">per year to Co-Branded Card</p>
                         </div>
                       </div>
                     ))}

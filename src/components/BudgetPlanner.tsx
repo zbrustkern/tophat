@@ -9,6 +9,7 @@ import type { BudgetPlan, BudgetLineItem } from '@/types/chart';
 import { usePlanManagement } from '@/hooks/usePlanManagement';
 import { useBudgetCalculations } from '@/hooks/useBudgetCalculations';
 import { Button } from '@/components/ui/button';
+import { MoneyInput, moneyFormatter } from '@/components/MoneyInput';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PlanNameField } from '@/components/PlanFormElements';
@@ -16,9 +17,9 @@ import { PlanSelector } from '@/components/PlanSelector';
 import { Plus, Trash2 } from 'lucide-react';
 
 const categories = ['housing', 'utilities', 'childcare', 'insurance', 'groceries', 'gas', 'dining', 'travel', 'wholesale', 'other'];
-const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 0, maximumFractionDigits: 2 });
+const dollars = moneyFormatter;
 const panel = 'min-w-0 rounded-sm border border-deco-gold/25 bg-card p-4 sm:p-5';
-const selectStyle = 'h-10 w-full rounded-sm border border-white/20 bg-slate-950 px-2 text-sm';
+const selectStyle = 'min-h-11 w-full rounded-sm border border-input bg-secondary px-2 text-sm';
 const defaultPlan: BudgetPlan = {
   id: 'new', planName: 'Household Budget', planType: 'budget', lastUpdated: new Date(),
   details: { useGlobalSettings: false, includeHousing: false, lineItems: [] }
@@ -78,7 +79,7 @@ export default function BudgetPlanner({ planId, initialBudget }: { planId?: stri
   return <main className="mx-auto max-w-6xl space-y-4 pb-8">
     <PlanSelector planType="budget" currentPlanId={planId ?? null} basePath="/budget" />
     <header className="border-b border-deco-gold/30 pb-4">
-      <h1 className="font-display text-3xl font-semibold text-deco-gold">Monthly Budget</h1>
+      <h1 className="font-display text-3xl font-semibold text-foreground">Monthly Budget</h1>
       <p className="mt-1 text-sm text-muted-foreground">Enter take-home pay and recurring bills to see how much you have left each month.</p>
     </header>
     <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,.8fr)]">
@@ -86,7 +87,7 @@ export default function BudgetPlanner({ planId, initialBudget }: { planId?: stri
         <h2 className="mb-3 font-display text-xl">Take-home pay</h2>
         {localMode && <div className="mb-3 grid gap-1.5">
           <Label htmlFor="monthly-pay">Monthly take-home pay after payroll deductions ($)</Label>
-          <Input id="monthly-pay" type="number" min="0" step="0.01" placeholder="0.00" value={plan.details.monthlyTakeHome ?? ''}
+          <MoneyInput id="monthly-pay" type="number" min="0" step="0.01" placeholder="0.00" value={plan.details.monthlyTakeHome ?? ''}
             onChange={e => patch({ monthlyTakeHome: e.target.value === '' ? undefined : e.target.valueAsNumber })} />
         </div>}
         <label className="inline-flex items-center gap-2 text-sm">
@@ -100,13 +101,13 @@ export default function BudgetPlanner({ planId, initialBudget }: { planId?: stri
         </div>
         {!items.length && <p className="text-sm text-muted-foreground">Add a bill with its name and monthly amount.</p>}
         {items.map((item, index) => <div key={item.id} className="space-y-2 border-b border-white/10 py-3">
-          <div className="grid grid-cols-[minmax(0,1fr)_minmax(80px,.6fr)_auto] items-end gap-2">
-            <label className="min-w-0 text-xs">Bill / expense
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(120px,.8fr)_auto]">
+            <label className="col-span-2 min-w-0 text-sm sm:col-span-1">Bill / expense
               <Input aria-label={`Bill ${index + 1} name`} className="mt-1" value={item.bill ?? ''} placeholder="e.g. Groceries"
                 onChange={e => update(item.id, { bill: e.target.value })} /></label>
-            <label className="min-w-0 text-xs">Amount ($/mo)
-              <Input aria-label={`Bill ${index + 1} monthly amount`} className="mt-1" type="number" min="0" step=".01"
-                value={item.monthlyAmount || ''} placeholder="0.00" onChange={e => update(item.id, { monthlyAmount: Number(e.target.value) })} /></label>
+            <label className="min-w-0 text-sm">Amount ($/mo)
+              <MoneyInput aria-label={`Bill ${index + 1} monthly amount`} className="mt-1" type="number" min="0" step=".01"
+                value={item.monthlyAmount} placeholder="0.00" onChange={e => update(item.id, { monthlyAmount: e.target.value === '' ? NaN : Number(e.target.value) })} /></label>
             <Button variant="ghost" size="icon" aria-label={`Remove ${item.bill || 'bill ' + (index + 1)}`} onClick={() => remove(item.id)}>
               <Trash2 className="h-4 w-4" /></Button>
           </div>

@@ -1,9 +1,13 @@
+'use client';
+
+import { useId } from 'react';
 import { useRouter } from 'next/navigation';
 import { usePlans } from '@/contexts/PlansContext';
+import { useFinanceScope } from '@/contexts/FinanceScope';
 import { planHref } from '@/hooks/usePlanNavigation';
 import { confirmPlanNavigation } from '@/hooks/usePlanEditorNavigation';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Button } from '@/components/ui/button';
 import { Plus } from 'lucide-react';
 
 interface PlanSelectorProps {
@@ -14,10 +18,17 @@ interface PlanSelectorProps {
 
 export function PlanSelector({ planType, currentPlanId, basePath }: PlanSelectorProps) {
   const router = useRouter();
-  const { plans } = usePlans();
+  const { plans, loading, error } = usePlans();
+  const { scope } = useFinanceScope();
+  const helpId = useId();
   const typePlans = plans.filter(p => p.planType === planType);
+  const isDraft = !currentPlanId || currentPlanId === 'new';
+  const selectedPlan = typePlans.find(plan => plan.id === currentPlanId);
+  const scopeLabel = scope.kind === 'demo' ? 'Demo · Temporary edits' : scope.kind === 'guest'
+    ? 'Guest · Tab only' : scope.kind === 'loading' ? 'Loading profile…' : 'Your account';
 
   function selectPlan(id: string) {
+    if (id !== 'new' && id === currentPlanId) return;
     if (!confirmPlanNavigation()) return;
     const { search, hash } = window.location;
     const restartDraft = id === 'new' && new URLSearchParams(search).get('plan') === 'new';
@@ -25,38 +36,32 @@ export function PlanSelector({ planType, currentPlanId, basePath }: PlanSelector
   }
 
   return (
-    <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6 bg-card/60 p-4 rounded-sm border border-deco-gold/20 backdrop-blur-md">
-      <div className="flex w-full min-w-0 flex-col gap-2 sm:w-auto sm:flex-row sm:items-center sm:gap-3">
-        <span className="text-xs font-display uppercase tracking-widest text-muted-foreground">Current Plan</span>
-        <Select 
-          value={currentPlanId ?? 'new'}
-          onValueChange={selectPlan}
-        >
-          <SelectTrigger aria-label="Current plan" className="w-full min-w-0 sm:w-[260px] bg-slate-900 border-white/20 text-white font-sans text-xs focus:border-deco-gold">
-            <SelectValue placeholder="Select a plan..." />
+    <div className="plan-switcher mb-3 min-w-0 space-y-1">
+      <div className="flex min-w-0 items-start gap-2">
+        <Select value={isDraft ? 'new' : currentPlanId!} onValueChange={selectPlan} disabled={loading || !!error || typePlans.length === 0}>
+          <SelectTrigger aria-label="Current plan" aria-describedby={helpId}
+            className="h-auto min-h-11 min-w-0 flex-1 gap-2 bg-secondary text-left text-sm text-foreground [&>span]:min-w-0 [&>span]:line-clamp-none [&>span]:whitespace-normal [&>span]:break-words [&>svg]:shrink-0">
+            <SelectValue placeholder="Select a plan…">
+              {loading ? 'Loading plans…' : error ? 'Plans unavailable' : isDraft ? 'Unsaved draft' : selectedPlan?.planName ?? 'Plan unavailable'}
+            </SelectValue>
           </SelectTrigger>
-          <SelectContent className="bg-slate-900 border-white/20 text-white">
+          <SelectContent className="w-[var(--radix-select-trigger-width)] max-w-[calc(100vw-2rem)] bg-popover text-popover-foreground motion-reduce:animate-none">
+            {isDraft && <SelectItem value="new" disabled className="min-h-11">Unsaved draft</SelectItem>}
             {typePlans.map(plan => (
-              <SelectItem key={plan.id} value={plan.id}>
+              <SelectItem key={plan.id} value={plan.id} className="min-h-11 whitespace-normal break-words [&>span]:min-w-0">
                 {plan.planName}
               </SelectItem>
             ))}
-            <SelectItem value="new" className="text-deco-gold font-medium">
-              + Create New Plan...
-            </SelectItem>
           </SelectContent>
         </Select>
+        <Button variant="outline" size="sm" onClick={() => selectPlan('new')}
+          disabled={loading || scope.kind === 'loading'} className="h-auto min-h-11 shrink-0 px-2 text-sm">
+          <Plus aria-hidden="true" className="mr-1 h-4 w-4" />New Plan
+        </Button>
       </div>
-      
-      <Button 
-        variant="outline" 
-        size="sm" 
-        onClick={() => selectPlan('new')}
-        className="text-xs border-deco-gold/40 text-deco-gold hover:bg-deco-gold/10 font-display uppercase tracking-wider"
-      >
-        <Plus className="h-4 w-4 mr-2" />
-        New Plan
-      </Button>
+      <p id={helpId} className="text-sm text-muted-foreground">
+        {scopeLabel}. Switching asks before discarding edits.
+      </p>
     </div>
   );
 }

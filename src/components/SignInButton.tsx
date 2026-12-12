@@ -32,9 +32,11 @@ function GoogleIcon() {
 import { LogOut, User } from 'lucide-react';
 import { AuthModal } from './AuthModal';
 
-export default function SignInButton({ variant = 'navbar', onAvatarClick }: { 
+export default function SignInButton({ variant = 'navbar', onAvatarClick, accountExpanded, accountControls }: {
   variant?: 'navbar' | 'hero' | 'compact';
-  onAvatarClick?: () => void;
+  onAvatarClick?: (event: React.MouseEvent<HTMLButtonElement>) => void;
+  accountExpanded?: boolean;
+  accountControls?: string;
 }) {
   const { user } = useAuth();
   const { isDemoMode } = useDemoMode();
@@ -75,7 +77,10 @@ export default function SignInButton({ variant = 'navbar', onAvatarClick }: {
       return (
         <button
           onClick={onAvatarClick}
-          className="h-8 w-8 rounded-full bg-deco-gold/20 border border-deco-gold/50 flex items-center justify-center text-deco-gold font-display font-semibold text-xs shrink-0 hover:scale-105 transition-transform"
+          aria-label="User account"
+          aria-expanded={accountExpanded}
+          aria-controls={accountControls}
+          className="h-11 w-11 rounded-full bg-secondary border border-input flex items-center justify-center text-foreground font-semibold text-sm shrink-0 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
           title={user.email || 'User Account'}
         >
           {user.photoURL ? (
@@ -88,7 +93,7 @@ export default function SignInButton({ variant = 'navbar', onAvatarClick }: {
     }
 
     return (
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 w-full">
+      <div className="flex flex-wrap items-center justify-between gap-2 w-full">
         <div className="flex items-center gap-2 min-w-0">
           <div className="h-6 w-6 rounded-full bg-deco-gold/20 border border-deco-gold/40 flex items-center justify-center text-deco-gold font-display font-semibold text-xs shrink-0">
             {user.photoURL ? (
@@ -97,7 +102,7 @@ export default function SignInButton({ variant = 'navbar', onAvatarClick }: {
               user.email ? user.email[0].toUpperCase() : 'U'
             )}
           </div>
-          <span className="text-xs text-white/80 font-medium truncate max-w-[110px] sm:max-w-[130px]" title={user.email || ''}>
+          <span className="text-sm text-muted-foreground font-medium break-words min-w-0" title={user.email || ''}>
             {user.email}
           </span>
         </div>
@@ -105,9 +110,9 @@ export default function SignInButton({ variant = 'navbar', onAvatarClick }: {
           variant="outline"
           size="sm"
           onClick={handleSignOut}
-          className="h-8 text-xs border-deco-gold/30 text-deco-gold hover:bg-deco-gold/10 hover:text-white font-display uppercase tracking-wider font-semibold shrink-0"
+          className="min-h-11 h-auto text-sm shrink-0"
         >
-          <LogOut className="h-3.5 w-3.5 mr-1 text-rose-400" /> Sign Out
+          <LogOut className="h-4 w-4 mr-2" /> Sign Out
         </Button>
       </div>
     );
@@ -119,7 +124,7 @@ export default function SignInButton({ variant = 'navbar', onAvatarClick }: {
         <Button 
           onClick={() => { setAuthTab('signin'); setIsAuthModalOpen(true); }}
           size="lg"
-          className="bg-deco-gold hover:bg-deco-brass text-slate-950 font-display uppercase tracking-widest font-semibold px-8 py-6 text-sm shadow-lg shadow-deco-gold/20"
+          className="min-h-11 h-auto whitespace-normal px-6 py-3 text-sm"
         >
           Sign In / Create Account
         </Button>
@@ -133,7 +138,7 @@ export default function SignInButton({ variant = 'navbar', onAvatarClick }: {
       <>
         <button
           onClick={() => { setAuthTab('signin'); setIsAuthModalOpen(true); }}
-          className="px-3 py-1.5 rounded-sm border border-deco-gold/40 bg-deco-gold/10 text-deco-gold font-display text-xs tracking-wider uppercase font-semibold hover:bg-deco-gold/20 transition-colors"
+          className="min-h-11 shrink-0 px-2 py-2 rounded-sm text-foreground text-sm font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
         >
           Sign In
         </button>
@@ -147,7 +152,7 @@ export default function SignInButton({ variant = 'navbar', onAvatarClick }: {
       <Button 
         variant="outline"
         onClick={() => { setAuthTab('signin'); setIsAuthModalOpen(true); }}
-        className="h-9 w-full justify-center border-deco-gold/40 text-deco-gold hover:bg-deco-gold/10 font-display text-xs tracking-wider uppercase"
+        className="min-h-11 h-auto w-full justify-center whitespace-normal text-sm"
       >
         Sign In / Sign Up
       </Button>
