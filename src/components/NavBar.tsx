@@ -68,7 +68,7 @@ export function NavBar() {
     }
   }, [openPanel])
 
-  const navSections: { title: string; items: NavItem[] }[] = [
+  const navSections: { title: string; utility?: boolean; items: NavItem[] }[] = [
     { title: 'Overview', items: [
       ...(isHolistic ? [{ href: '/dashboard', label: 'Master Dashboard', icon: <LayoutDashboard /> }] : []),
       { href: '/', label: 'My Plans', icon: <FolderOpen /> },
@@ -87,7 +87,7 @@ export function NavBar() {
       { href: '/wallet', label: 'My Wallet', icon: <CreditCard /> },
       { href: '/airline-status', label: 'Airline Status Optimizer', icon: <Plane /> },
     ] },
-    { title: 'Settings', items: [
+    { title: 'Settings', utility: true, items: [
       { href: '/settings', label: 'Global Settings', icon: <Settings /> },
       ...(role === 'admin' ? [{ href: '/admin', label: 'Admin Console', icon: <ShieldCheck /> }] : []),
     ] },
@@ -95,16 +95,23 @@ export function NavBar() {
 
   function navigation(mobile = false) {
     return (
-      <nav aria-label={mobile ? 'Mobile navigation' : 'Main navigation'} className="space-y-3 p-3">
+      <nav aria-label={mobile ? 'Mobile navigation' : 'Main navigation'} className={mobile ? "space-y-3 p-3" : "shrink-0 space-y-2 px-3 py-2"}>
         {navSections.map(section => (
-          <div key={section.title}>
-            <p className="px-3 py-1 text-xs font-medium uppercase tracking-wider text-muted-foreground">{section.title}</p>
+          <div key={section.title} className={!mobile && section.utility ? 'border-t pt-1' : undefined}>
+            {(mobile || !section.utility) && (
+              <p className={`px-3 text-xs font-medium uppercase tracking-wider text-muted-foreground ${mobile ? 'py-1' : '[@media(max-height:47rem)]:sr-only'}`}>{section.title}</p>
+            )}
             {section.items.map(route => (
               <Link key={route.href} href={route.href} aria-current={pathname === route.href ? 'page' : undefined}
                 onClick={() => { if (mobile) closePanel(true) }}
                 className={`flex min-h-11 items-center gap-3 rounded-sm border-l-2 px-3 py-2 text-sm ${focusStyle} ${pathname === route.href ? 'border-primary bg-accent text-foreground font-semibold' : 'border-transparent text-muted-foreground hover:bg-accent hover:text-accent-foreground'}`}>
                 <span aria-hidden="true" className="shrink-0 [&>svg]:h-4 [&>svg]:w-4">{route.icon}</span>
-                <span className="min-w-0 break-words">{route.label}{route.question && <span className="block font-normal text-muted-foreground">{route.question}</span>}</span>
+                <span className="min-w-0 break-words">
+                  {route.label}
+                  {route.question && <span className={`block font-normal text-muted-foreground ${mobile ? '' : '[@media(max-height:52rem)]:sr-only'}`}>
+                    {route.question}
+                  </span>}
+                </span>
               </Link>
             ))}
           </div>
@@ -124,13 +131,13 @@ export function NavBar() {
 
   return (
     <>
-      <aside className="fixed left-0 top-0 z-30 hidden h-dvh w-64 flex-col border-r bg-background lg:flex">
+      <aside className="fixed left-0 top-0 z-30 hidden h-dvh w-64 flex-col overflow-y-auto border-r bg-background lg:flex">
         <Link href={isHolistic ? '/dashboard' : '/'} className={`flex shrink-0 items-center gap-3 border-b p-4 ${focusStyle}`}>
           <img src="/tophat_logo.png" width={40} height={40} alt="Tophat logo" />
           <span className="font-display text-sm font-semibold uppercase tracking-widest text-primary">Tophat Financial</span>
         </Link>
-        <div className="min-h-0 flex-1 overflow-y-auto">{navigation()}</div>
-        <div className="shrink-0 border-t p-3">
+        {navigation()}
+        <div className="mt-auto shrink-0 border-t px-3 py-2">
           {promotion()}
           <SignInButton />
         </div>

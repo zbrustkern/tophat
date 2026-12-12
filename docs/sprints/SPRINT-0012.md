@@ -79,3 +79,15 @@ The guest fixture now pairs the projected amount and deposit before assumptions.
 - **Independent retirement fixture** · The gross monthly income card moved from $400 to $402 and back to $400 on reversal. Both temporary Auth accounts and their synthetic records were removed.
 
 The implementation is deployed to staging. Keep this sprint open for the unverified human checks above. No production deployment or identity migration was made.
+
+## Desktop navigation follow-up
+
+[Staging review image](evidence/SPRINT-0012/college-after-1440.png) · [Revised local build](evidence/SPRINT-0012/college-sidebar-1440.png)
+
+At 1440 × 844 the original navigation scroller ended at 731 px and Global Settings started at 739 px. The revised sidebar scrolls as one column when necessary. The link now occupies 668–712 px, above the footer at 739 px. Short desktop layouts keep the questions in accessible link names and on the planner pages. The mobile menu retains the visible questions.
+
+Regression check with the guest College fixture and the paid offer visible
+
+1. Open the comparison at 1440 × 844, 1366 × 768, 1280 × 720, 1024 × 768, 1440 × 900 and 1440 × 1024 without scrolling. Check that the whole sidebar fits, every destination has at least 44 px of height and the bottom edge of each link receives pointer input. Global Settings must end above the account controls.
+2. At 1024 × 550 with 200% text, focus Global Settings by keyboard and check that it scrolls into view. At 320, 390 and 768 px width open the mobile menu, focus Global Settings and press Escape. Focus must return to the menu button.
+3. These checks passed in local Chrome. All 548 app tests, type checking, lint and the production build also passed. The independent human checks above remain open.
