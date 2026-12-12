@@ -1,6 +1,6 @@
 # From a first estimate to an investment decision
 
-**December 12, 2026** · Sprints 0001–0010 are on staging. Sprint 0011 is next. Sprint 0012 closes the design gaps before release.
+**December 12, 2026** · The planning loop and Sprint 0012 design changes are on [staging](https://planner-cac2a.web.app). Sprint 0011 research is complete. [Human acceptance checks](SPRINT-0012.md#design-verification--december-12) remain before release.
 
 A new household can still start with pay alone. Every step below must work with a local example and show what additional information improves it.
 
@@ -20,15 +20,17 @@ Planning owns goals and timelines. The household layer resolves dated sources, t
 
 Keep the standalone planners, the original forward and reverse retirement questions and the option to compare variants locally. No personal data migration or identity consolidation is needed for these interfaces. Revisit finance.notzeke.com after the product flows are verified.
 
-## Product decisions still open
+## Product decisions and open questions
 
 - **[Retirement across accounts](../household-reconciliation.md#retirement-across-accounts).** The dashboard estimates retirement income for a single paycheck without selected portfolios. With multiple earners or portfolios it shows the asset milestone. Keep that fallback until the household can explicitly identify eligible account shares, resolve overlap with Income opening balances and choose a draw date. Test a shared home and retirement account after a confirmed withdrawal. Never turn the entire net worth into retirement income.
 - **Planning assumptions.** Before wider release, review the simplified tax engine’s 2025 assumptions, user-supplied annual room, 12-month election horizon and unmodeled withdrawal costs. Make limitations visible where they change the decision. Distinguish observed balances from scheduled projections.
-- **Investment evidence.** The [Sprint 0011 results](../../research/strategy/README.md) support keeping ordinary contribution bands as the comparison baseline and the tactical overlay optional. Defer the strategy UI. Apply the [design system](../design-system.md) to changes as they land. Use Sprint 0012 for remaining inconsistencies.
+- **Investment evidence.** The [Sprint 0011 results](../../research/strategy/README.md) support keeping ordinary contribution bands as the comparison baseline and the tactical overlay optional. Defer the strategy UI. Continue applying the [design system](../design-system.md) as changes land.
 
 ## Release coordination
 
-**Staging checkpoint** · [Tophat a85718a](https://github.com/zbrustkern/tophat/actions/runs/49015678907) and [PlannerPy 9082c54](https://github.com/zbrustkern/plannerpy/actions/runs/49015667537) passed deployment. All 13 functions were active. Live Firestore rules matched both repositories. The checkpoint included 518 frontend tests, seven backend tests, type checking, lint, build and emulator checks.
+**Current staging** · [Tophat 3d1ce82](https://github.com/zbrustkern/tophat/actions/runs/49019534455) passed the frontend deployment and [staging checks](SPRINT-0012.md#staging-verification). The strategy study runs offline. No change to PlannerPy or Firestore rules was required. Before promotion, complete the independent usability and device checks, then repeat the synthetic release checks against the exact release candidate.
+
+**Earlier staging checkpoint** · [Tophat a85718a](https://github.com/zbrustkern/tophat/actions/runs/49015678907) and [PlannerPy 9082c54](https://github.com/zbrustkern/plannerpy/actions/runs/49015667537) passed deployment. All 13 functions were active. Live Firestore rules matched both repositories. The checkpoint included 518 frontend tests, seven backend tests, type checking, lint, build and emulator checks.
 
 Repeat on staging with synthetic data before promotion. Check Demo Portfolio’s $500 comparison and Next Dollar review for zero writes. Sign in with an isolated fixture and verify pre-tax payroll, a bank-funded taxable deposit and a one-time withdrawal through review, adopt, reload, reverse and reload. Confirm unchanged source plans and the snapshot contents. Verify the single-income retirement card returns from $402 to $400 monthly on reversal. Remove the fixture.
 

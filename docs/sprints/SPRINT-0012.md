@@ -1,6 +1,6 @@
 # Sprint 0012 · See the cost today and the result later
 
-Implementation and review · December 12, 2026 · Codex review of staging `a85718a` · Final design pass for this release
+On staging, human acceptance pending · December 12, 2026 · Codex review of staging `a85718a` · Final design pass for this release
 
 ## Pyramid Index
 
@@ -45,7 +45,7 @@ Start with [global CSS](../../src/app/globals.css), [Tailwind](../../tailwind.co
 - [x] Guest Quick Start accepts annual $100,000, shows $8,333.33 monthly when idle and returns to exactly $100,000 after repeated toggles. A deliberate monthly edit of $8,333.33 means $99,999.96 annually. An untouched field must preserve the original. Check the same distinction in Savings.
 - [x] College at ages 8 to 18, $0 opening, 0% return and $60,000 enrollment-year goal shows $12,000 at $100/month. Changing to $500 shows **$400 more each month, $48,000 more at enrollment, goal met**. The original stays at $12,000. Confirm no change at $100, a $60,000 gap at $0, a $36,000 excess at $800 and a working Reset. No comparison writes.
 - [ ] At 390 × 844 the active amount and answer fit together without scrolling past assumptions. Verify at 320, 390, 768 and 1440 px, with long names, large balances, a phone keyboard, 200% text and 400% browser zoom. Check focus order, dialog focus return, reduced motion, keyboard actions, contrast and charts without hover or color using the [review checklist](../design-system.md#review-checklist).
-- [ ] Test loading, failure and retry without lost edits. Repeat the staging demo and signed-in adoption checks in the [release plan](ROADMAP.md#release-coordination). Include narrow and wide after screenshots and regression tests. Keep financial calculations and original documents unchanged.
+- [x] Test loading, failure and retry without lost edits. Repeat the staging demo and signed-in adoption checks in the [release plan](ROADMAP.md#release-coordination). Include narrow and wide after screenshots and regression tests. Keep financial calculations and original documents unchanged.
 - [ ] Ask a first-time tester to start from pay alone, compare the two College deposits and reset. Record their explanation of today’s cost, the later outcome and what was saved. Record any untested states separately.
 
 ## Dependencies and risks
@@ -68,3 +68,14 @@ The guest fixture now pairs the projected amount and deposit before assumptions.
 - The 14 guest and demo states fit at all four widths in the local build. The long-name, $1.5M College comparison fit at both normal and doubled root text size. The 320 px viewport exercises reflow equivalent to a 1280 px window at 400%. A simulated 390 × 450 visible area kept the College answer and input together. Menu and sign-in returned keyboard focus on Escape. The expandable chart table exposed the ending balance without hover.
 - At 390 px Income's savings rate and answer began at about 462 and 550 px. Savings' monthly goal and answer began at about 404 and 492 px. The retirement forms reuse the existing calculation results and show changes per month. A guest's preview retains the original pay when a period conversion would lose precision.
 - **Still needs human validation.** Use a physical phone keyboard, an actual screen reader and browser zoom controls. Have someone new start with pay alone, change the College deposit from $100 to $500, then reset. Ask them what they would spend now, what they expect later and which data changed. Record their own interpretation before offering hints. Chrome automation cannot establish comprehension.
+
+## Staging verification
+
+[Firebase deployment of 3d1ce82](https://github.com/zbrustkern/tophat/actions/runs/49019534455) passed. The local suite passed 548 tests in 51 files, including failed-save recovery, loading, stale data and scope changes. TypeScript, lint and the production build passed. The strategy replay still matched the tracked CSV files exactly. GitHub flagged the Node runtime of the checkout, setup-node and Google auth actions for follow-up before production.
+
+- **Guest** · Four $100,000 annual → $8,333.33 monthly → $100,000 annual cycles retained the exact estimate. Editing the monthly field to $8,333.33 yielded $99,999.96 annually. The guest dashboard opened. College reproduced the comparison, both sides of the target, unchanged deposit and Reset. The hosted measurements matched the local table.
+- **Demo** · Compared $500 with VIX 35 and a drawdown, then reviewed a Next Dollar proposal. No adoption action or Firestore write request appeared. The review fit all four widths.
+- **Temporary staging account** · Reviewed, adopted, reloaded, reversed and reloaded a $400 monthly pre-tax payroll deposit, a $500 monthly bank-funded taxable deposit and a $30,000 withdrawal. Each review left the settings revision unchanged. Each adoption and reversal incremented it once. The six original plan documents and their update times were unchanged. The deployed functions returned the inline Income details and stored an exact snapshot.
+- **Independent retirement fixture** · The gross monthly income card moved from $400 to $402 and back to $400 on reversal. Both temporary Auth accounts and their synthetic records were removed.
+
+The implementation is deployed to staging. Keep this sprint open for the unverified human checks above. No production deployment or identity migration was made.
