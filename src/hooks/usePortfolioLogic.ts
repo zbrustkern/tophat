@@ -1,3 +1,4 @@
+import { valuePortfolio } from '@/lib/portfolioValue';
 import { RebalancePlan, Asset } from '@/types/chart';
 
 export interface PortfolioCalculations {
@@ -20,8 +21,6 @@ export interface PortfolioCalculations {
 export function usePortfolioLogic() {
   const calculateRebalanceData = (plan: RebalancePlan): PortfolioCalculations => {
     const {
-      currentCash: fallbackCash,
-      currentEquity: fallbackEquity,
       targetAnnualReturn,
       initialPrincipal,
       monthlyContribution,
@@ -40,13 +39,7 @@ export function usePortfolioLogic() {
       computedMonths = diffMonths > 0 ? diffMonths : 0;
     }
 
-    // Asset aggregations
-    let computedCash = fallbackCash;
-    let computedEquity = fallbackEquity;
-    if (assets.length > 0) {
-      computedCash = assets.filter(a => a.type === 'cash').reduce((sum, a) => sum + (a.price * a.shares), 0);
-      computedEquity = assets.filter(a => a.type === 'equity').reduce((sum, a) => sum + (a.price * a.shares), 0);
-    }
+    const { cash: computedCash, equity: computedEquity } = valuePortfolio(plan.details);
 
     const actualPortfolioValue = computedCash + computedEquity;
 

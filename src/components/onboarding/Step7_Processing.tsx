@@ -1,53 +1,58 @@
-"use client"
+'use client';
 
-import React, { useEffect, useState } from 'react';
-import { useWizardGenerator } from '@/hooks/useWizardGenerator';
+import { useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { Button } from '@/components/ui/button';
+import { useWizardGenerator } from '@/hooks/useWizardGenerator';
+import { useWizard } from './WizardProvider';
+import type { Plan } from '@/types/chart';
+
+const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 });
+function describe(plan: Plan) {
+  switch (plan.planType) {
+    case 'income': return `${money.format(plan.details.income)}/year · ${Number((plan.details.saveRate * 100).toFixed(2))}% saving`;
+    case 'college': return `${money.format(plan.details.targetAmount)} in enrollment-year dollars · ${plan.details.collegeAge - plan.details.childAge} years`;
+    case 'savings': return plan.details.goalType === 'income_stream'
+      ? `${money.format(plan.details.desiredIncome ?? 0)}/year in retirement`
+      : `${money.format(plan.details.targetAmount ?? 0)} in ${plan.details.timelineYears} years`;
+    case 'budget': return money.format(plan.details.lineItems.reduce((sum, item) => sum + item.monthlyAmount, 0)) + '/month';
+    case 'rebalance': return money.format(plan.details.initialPrincipal) + ' opening balance';
+    default: return plan.planType;
+  }
+}
 
 export default function Step7Processing() {
-  const { generateAndSave } = useWizardGenerator();
+  const { plans, error, canSave, generateAndSave } = useWizardGenerator();
+  const { prevStep } = useWizard();
   const router = useRouter();
-  const [status, setStatus] = useState('Analyzing your finances...');
-
-  useEffect(() => {
-    let mounted = true;
-
-    const run = async () => {
-      setStatus('Building your Master Plan...');
-      try {
-        await generateAndSave();
-        if (mounted) {
-          router.push('/dashboard');
-        }
-      } catch (err) {
-        console.error("Failed to generate plan:", err);
-        if (mounted) setStatus('Error generating plan. Please try again.');
-      }
-    };
-
-    run();
-
-    return () => { mounted = false; };
-  }, [generateAndSave, router]);
-
-  return (
-    <div className="flex flex-col items-center justify-center min-h-[50vh] space-y-8 animate-in fade-in duration-500">
-      <div className="relative">
-        {/* Pulsing rings */}
-        <div className="absolute inset-0 rounded-full animate-ping bg-indigo-500/20 opacity-75"></div>
-        <div className="absolute inset-[-10px] rounded-full animate-pulse bg-sky-500/10"></div>
-        <div className="relative bg-gradient-to-tr from-indigo-600 to-sky-400 w-24 h-24 rounded-full flex items-center justify-center shadow-[0_0_40px_rgba(99,102,241,0.5)]">
-          <svg className="w-10 h-10 text-white animate-spin-slow" fill="none" viewBox="0 0 24 24">
-            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-          </svg>
-        </div>
-      </div>
-      
-      <div className="space-y-2 text-center">
-        <h2 className="text-2xl font-bold text-white">Hold Tight</h2>
-        <p className="text-indigo-200 transition-all duration-300">{status}</p>
-      </div>
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState('');
+  async function save() {
+    setBusy(true);
+    setFailure('');
+    try {
+      await generateAndSave();
+      router.push('/');
+    } catch (err) {
+      setFailure(err instanceof Error ? err.message : 'Could not save. Your inputs are available to retry.');
+      setBusy(false);
+    }
+  }
+  return <section className="mx-auto max-w-xl space-y-5 rounded-sm border border-deco-gold/30 bg-card p-6 shadow-xl">
+    <h1 className="font-display text-3xl text-deco-gold">Review your plans</h1>
+    <p className="text-sm text-muted-foreground">These plans start independently. You can choose which ones to include in household settings.</p>
+    <ul className="divide-y divide-white/10">
+      {plans.map(plan => <li key={plan.id} className="py-3">
+        <p className="font-semibold">{plan.planName}</p><p className="text-sm text-muted-foreground">{describe(plan)}</p>
+      </li>)}
+    </ul>
+    {(error || failure) && <p role="alert" className="text-sm text-amber-300">{error || failure}</p>}
+    {!canSave && <p className="text-sm text-muted-foreground">Preview your inputs here. Saving requires a signed-in account with household settings available.</p>}
+    <div className="flex flex-wrap gap-2">
+      <Button variant="outline" onClick={prevStep} disabled={busy}>Back to inputs</Button>
+      {canSave && <Button onClick={save} disabled={busy || !!error}>{busy ? 'Saving…' : 'Save plans to library'}</Button>}
+      <Button asChild variant="link"><Link href="/">Open My Plans</Link></Button>
     </div>
-  );
+  </section>;
 }

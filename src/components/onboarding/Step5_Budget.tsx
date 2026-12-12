@@ -41,7 +41,7 @@ export default function Step5Budget() {
           onClick={() => updateState({ currentStep: 7 })}
           className="text-xs text-deco-gold hover:text-deco-brass uppercase font-display tracking-wider"
         >
-          Skip to Dashboard →
+          Review plans →
         </Button>
       </div>
 
@@ -175,7 +175,7 @@ export default function Step5Budget() {
               onClick={() => updateState({ currentStep: 7 })}
               className="border-white/20 hover:border-deco-gold/50 text-muted-foreground hover:text-white font-display uppercase tracking-wider text-xs"
             >
-              Skip to Dashboard
+              Review plans
             </Button>
             <Button 
               onClick={nextStep} 

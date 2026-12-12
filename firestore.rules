@@ -52,12 +52,12 @@ rules_version = '2';
 // Fields:
 //   - spend: map (optional)
 //   - valuations: map (optional)
-//   - currentWalletIds: list of strings (optional, <= 100 items)
+//   - currentWalletIds: category to card ID map
 //   - customCards: list of maps/strings (optional, <= 100 items)
 //   - targetCardId: string (optional, <= 100 chars)
 //   - targetTierReq: string or number (optional)
 //   - targetAirline: string (optional, <= 100 chars)
-//   - organicStatus: string (optional, <= 100 chars)
+//   - organicStatus: airline to non-negative point total map
 //
 // Collection: tracking_history (root collection)
 // Document ID: {docId}
@@ -169,11 +169,23 @@ service cloud.firestore {
 
     // Validator for wallets documents
     function isValidWalletDoc() {
-      return (!('currentWalletIds' in request.resource.data) || (request.resource.data.currentWalletIds is list && request.resource.data.currentWalletIds.size() <= 100)) &&
+      return (!('currentWalletIds' in request.resource.data) || (request.resource.data.currentWalletIds is map &&
+              request.resource.data.currentWalletIds.keys().hasOnly(['groceries','gas','dining','travel','wholesale','other']) &&
+              request.resource.data.currentWalletIds.get('groceries', '') is string &&
+              request.resource.data.currentWalletIds.get('gas', '') is string &&
+              request.resource.data.currentWalletIds.get('dining', '') is string &&
+              request.resource.data.currentWalletIds.get('travel', '') is string &&
+              request.resource.data.currentWalletIds.get('wholesale', '') is string &&
+              request.resource.data.currentWalletIds.get('other', '') is string)) &&
              (!('customCards' in request.resource.data) || (request.resource.data.customCards is list && request.resource.data.customCards.size() <= 100)) &&
              (!('targetCardId' in request.resource.data) || (request.resource.data.targetCardId is string && request.resource.data.targetCardId.size() <= 100)) &&
              (!('targetAirline' in request.resource.data) || (request.resource.data.targetAirline is string && request.resource.data.targetAirline.size() <= 100)) &&
-             (!('organicStatus' in request.resource.data) || (request.resource.data.organicStatus is string && request.resource.data.organicStatus.size() <= 100)) &&
+             (!('organicStatus' in request.resource.data) || (request.resource.data.organicStatus is map &&
+              request.resource.data.organicStatus.keys().hasOnly(['united','american']) &&
+              request.resource.data.organicStatus.get('united', 0) is number &&
+              request.resource.data.organicStatus.get('united', 0) >= 0 &&
+              request.resource.data.organicStatus.get('american', 0) is number &&
+              request.resource.data.organicStatus.get('american', 0) >= 0)) &&
              (!('spend' in request.resource.data) || request.resource.data.spend is map) &&
              (!('valuations' in request.resource.data) || request.resource.data.valuations is map);
     }

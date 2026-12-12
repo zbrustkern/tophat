@@ -1,7 +1,7 @@
 "use client"
 
-import { useState, useEffect } from "react";
-import { useRouter } from 'next/navigation';
+import { useState } from "react";
+import { usePlanDraft } from '@/hooks/usePlanDraft';
 import { useAuth } from '@/contexts/AuthContext';
 import { usePlans } from "@/contexts/PlansContext";
 import { useSettings } from "@/contexts/SettingsContext";
@@ -60,31 +60,20 @@ const defaultPlan: HousePlan = {
 export default function HousePlanner({ planId }: { planId: string | null }) {
   const [isDirty, setIsDirty] = useState(false);
   const { user } = useAuth();
-  const { plans } = usePlans();
+  const { plans, isDemoMode } = usePlans();
   const { settings } = useSettings();
-  const router = useRouter();
 
-  const [plan, setPlan] = useState<HousePlan>(() => {
+  const { plan, setPlan, completeSave } = usePlanDraft<HousePlan>(() => {
     if (planId) {
       const existing = plans.find(p => p.id === planId);
       if (existing && existing.planType === 'house') return existing as HousePlan;
     }
     return defaultPlan;
-  });
+  }, planId);
 
-  const [chartData, setChartData] = useState<HouseChartData[]>([]);
   const { calculateHouseData } = useHouseCalculations();
+  const [chartData, setChartData] = useState<HouseChartData[]>(() => planId ? calculateHouseData(plan, settings) : []);
   const { loading, error, savePlan } = usePlanManagement<HousePlan>();
-
-  useEffect(() => {
-    if (planId && plans.length > 0) {
-      const existing = plans.find(p => p.id === planId);
-      if (existing && existing.planType === 'house') {
-        setPlan(existing as HousePlan);
-        setChartData(calculateHouseData(existing as HousePlan, settings));
-      }
-    }
-  }, [planId, plans, settings]);
 
   const handleChange = (evt: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     setIsDirty(true);
@@ -152,10 +141,9 @@ export default function HousePlanner({ planId }: { planId: string | null }) {
     }
     try {
       const savedPlan = await savePlan(plan);
-      setPlan(savedPlan);
-      updateChart();
-      if (plan.id === 'new') {
-        router.push(`/house?plan=${savedPlan.id}`);
+      if (completeSave(plan, savedPlan)) {
+        setIsDirty(false);
+        setChartData(calculateHouseData(savedPlan, settings));
       }
     } catch (error) {
       console.error("Error saving plan:", error);
@@ -165,6 +153,7 @@ export default function HousePlanner({ planId }: { planId: string | null }) {
   return (
     <main className="flex flex-col gap-6">
       <PlanSelector planType="house" currentPlanId={planId || null} basePath="/house" />
+      {error && <p role="alert" className="text-rose-400 text-sm">{error}</p>}
       <Card className="bg-card/60 backdrop-blur-md border border-deco-gold/20 shadow-2xl rounded-sm">
         <CardHeader className="space-y-1 pb-4 border-b border-white/10">
           <CardTitle className="text-2xl font-display font-semibold uppercase tracking-widest text-deco-gold">
@@ -263,12 +252,12 @@ export default function HousePlanner({ planId }: { planId: string | null }) {
             </div>
           </div>
         </CardContent>
-        <CardFooter className="bg-slate-950/80 border-t border-white/10 py-4 justify-between">
+        <CardFooter className="bg-slate-950/80 border-t border-white/10 py-4 flex-wrap gap-2 justify-between">
           <Button onClick={updateChart} className={isDirty ? "bg-deco-gold hover:bg-deco-brass text-slate-950 font-display uppercase tracking-widest text-xs font-semibold" : "bg-slate-800 text-slate-300 font-display uppercase text-xs"}>
             {isDirty ? "Calculate" : "Recalculate"}
           </Button>
-          <Button onClick={handleSave} disabled={loading} className="bg-deco-gold hover:bg-deco-brass text-slate-950 font-display uppercase tracking-widest text-xs font-semibold">
-            {plan.id === 'new' ? 'Save Plan' : 'Update Plan'}
+          <Button onClick={handleSave} disabled={loading || isDemoMode} className="bg-deco-gold hover:bg-deco-brass text-slate-950 font-display uppercase tracking-widest text-xs font-semibold">
+            {loading ? 'Saving…' : plan.id === 'new' ? 'Save Plan' : 'Update Plan'}
           </Button>
         </CardFooter>
       </Card>

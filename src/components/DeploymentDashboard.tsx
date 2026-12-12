@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { useRouter } from 'next/navigation';
+import { useState } from "react";
+import { usePlanDraft } from '@/hooks/usePlanDraft';
 import { useAuth } from '@/contexts/AuthContext';
+import { useFinanceScope } from '@/contexts/FinanceScope';
 import { usePlans } from '@/contexts/PlansContext';
 import { RebalancePlan, Asset } from '@/types/chart';
 import { usePortfolioLogic } from '@/hooks/usePortfolioLogic';
@@ -45,29 +46,29 @@ const defaultPlan: RebalancePlan = {
 
 export default function DeploymentDashboard({ planId }: { planId?: string | null }) {
   const { user } = useAuth();
-  const router = useRouter();
-  const { plans } = usePlans();
+  const { plans, isDemoMode } = usePlans();
+  const { scope, isCurrentScope } = useFinanceScope();
   const { loading: saving, error, savePlan, takeSnapshot } = usePlanManagement<RebalancePlan>();
   const { toast } = useToast();
   const [isSnapshotting, setIsSnapshotting] = useState(false);
   const [isBackfilling, setIsBackfilling] = useState(false);
+  const [historyRevision, setHistoryRevision] = useState(0);
   
-  const [plan, setPlan] = useState<RebalancePlan>(() => {
+  const { plan, setPlan, isDraftDirty, completeSave, navigate } = usePlanDraft<RebalancePlan>(() => {
     if (planId) {
       const existing = plans.find(p => p.id === planId);
       if (existing && existing.planType === 'rebalance') return existing as RebalancePlan;
     }
     return defaultPlan;
-  });
+  }, planId);
 
   const { calculateRebalanceData } = usePortfolioLogic();
   const [isDirty, setIsDirty] = useState(false);
-  const [results, setResults] = useState(calculateRebalanceData(plan));
-  const [hydratedPlanId, setHydratedPlanId] = useState<string | null>(null);
+  const [results, setResults] = useState(() => calculateRebalanceData(plan));
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const refreshPrices = async () => {
-    if (!plan.details.assets || plan.details.assets.length === 0) return;
+    if (isDemoMode || scope.kind === 'loading' || !isCurrentScope() || !plan.details.assets?.length) return;
     
     setIsRefreshing(true);
     setIsDirty(true);
@@ -100,6 +101,7 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
       );
       
       const vixResult = await vixPromise;
+      if (!isCurrentScope()) return;
       const vixData = vixResult?.data as { success: boolean; price?: number } | undefined;
       const newVix = (vixData && vixData.success && typeof vixData.price === 'number') 
         ? vixData.price 
@@ -110,21 +112,12 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
         details: { ...prev.details, assets: updatedAssets, mockVix: newVix }
       }));
     } finally {
-      setIsRefreshing(false);
-      toast({ title: "Prices Refreshed", description: "Live market prices & VIX have been applied." });
-    }
-  };
-
-  useEffect(() => {
-    if (planId && planId !== hydratedPlanId && plans.length > 0) {
-      const existing = plans.find(p => p.id === planId);
-      if (existing && existing.planType === 'rebalance') {
-        setPlan(existing as RebalancePlan);
-        setResults(calculateRebalanceData(existing as RebalancePlan));
-        setHydratedPlanId(planId);
+      if (isCurrentScope()) {
+        setIsRefreshing(false);
+        toast({ title: "Prices Refreshed", description: "Live market prices & VIX have been applied." });
       }
     }
-  }, [planId, plans, calculateRebalanceData, hydratedPlanId]);
+  };
 
   const handleChange = (evt: React.ChangeEvent<HTMLInputElement>) => {
     setIsDirty(true);
@@ -198,12 +191,8 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
     }
     try {
       const savedPlan = await savePlan(plan);
-      setPlan(savedPlan);
-      setIsDirty(false);
+      completeSave(plan, savedPlan);
       toast({ title: "Plan Saved", description: "Your changes have been saved successfully." });
-      if (plan.id === 'new') {
-        router.push(`/tactical-allocation?plan=${savedPlan.id}`);
-      }
     } catch (e) {
       console.error("Failed to save:", e);
       toast({ title: "Error", description: "Failed to save plan.", variant: "destructive" });
@@ -211,25 +200,27 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
   };
 
   const handleSnapshot = async () => {
+    if (scope.kind !== 'account' || !isCurrentScope()) return;
     if (!plan.id || plan.id === 'new') {
       toast({ title: "Error", description: "You must save the plan before taking a snapshot.", variant: "destructive" });
       return;
     }
     setIsSnapshotting(true);
     try {
-      if (takeSnapshot) {
-        await takeSnapshot(plan.id);
-        toast({ title: "Snapshot Saved", description: "Your portfolio history has been permanently recorded for today." });
-      }
+      await takeSnapshot(plan.id);
+      if (!isCurrentScope()) return;
+      setHistoryRevision(revision => revision + 1);
+      toast({ title: "Snapshot Saved", description: "Your portfolio history has been recorded for today." });
     } catch (e) {
-      toast({ title: "Error", description: "Failed to save snapshot.", variant: "destructive" });
+      if (isCurrentScope()) toast({ title: "Error", description: "Failed to save snapshot.", variant: "destructive" });
     } finally {
-      setIsSnapshotting(false);
+      if (isCurrentScope()) setIsSnapshotting(false);
     }
   };
 
   const handleBackfill = async () => {
-    if (!user || !plan.id || plan.id === 'new') return;
+    if (scope.kind !== 'account' || !db || !isCurrentScope() || !plan.id || plan.id === 'new') return;
+    const database = db;
     if (!plan.details.startDate) {
       toast({ title: "Start Date Required", description: "You must set a Start Date to backfill history.", variant: "destructive" });
       return;
@@ -259,6 +250,7 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
       const { doc, setDoc } = await import('firebase/firestore');
       
       for (const [dateStr, priceMap] of Object.entries(data.prices)) {
+        if (!isCurrentScope()) return;
         const backfillDetails = JSON.parse(JSON.stringify(plan.details));
         
         for (const asset of backfillDetails.assets) {
@@ -269,7 +261,7 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
         
         backfillDetails.mockVix = 15;
         
-        const historyRef = doc(db!, `users/${user.uid}/plans/${plan.id}/history`, dateStr);
+        const historyRef = doc(database, 'users', scope.uid, 'plans', plan.id, 'history', dateStr);
         await setDoc(historyRef, {
           timestamp: new Date(dateStr),
           planType: plan.planType,
@@ -278,14 +270,15 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
         snapshotsCreated++;
       }
       
+      if (!isCurrentScope()) return;
       toast({ title: "Backfill Complete", description: `Successfully generated ${snapshotsCreated} historical snapshots.` });
-      setTimeout(() => window.location.reload(), 1500);
+      setHistoryRevision(revision => revision + 1);
 
     } catch (e) {
       console.error(e);
-      toast({ title: "Backfill Failed", description: String(e), variant: "destructive" });
+      if (isCurrentScope()) toast({ title: "Backfill Failed", description: String(e), variant: "destructive" });
     } finally {
-      setIsBackfilling(false);
+      if (isCurrentScope()) setIsBackfilling(false);
     }
   };
 
@@ -295,24 +288,6 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
     }
     return false;
   });
-
-  if (planId && planId !== 'new' && hydratedPlanId !== planId) {
-    return (
-      <main className="flex flex-col gap-6 animate-pulse">
-        <div className="m-1">
-          <Card className="bg-white shadow-sm border-none p-6">
-            <div className="h-8 w-64 bg-slate-200 rounded mb-4"></div>
-            <div className="h-4 w-96 bg-slate-200 rounded mb-8"></div>
-            <div className="grid grid-cols-3 gap-4">
-              <div className="h-20 bg-slate-100 rounded"></div>
-              <div className="h-20 bg-slate-100 rounded"></div>
-              <div className="h-20 bg-slate-100 rounded"></div>
-            </div>
-          </Card>
-        </div>
-      </main>
-    );
-  }
 
   return (
     <main className="flex flex-col gap-6">
@@ -419,10 +394,10 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
             </div>
 
             <div className="space-y-4">
-              <div className="flex justify-between items-end border-b border-white/10 pb-2">
+              <div className="flex flex-wrap gap-2 justify-between items-end border-b border-white/10 pb-2">
                 <h3 className="text-xs font-display uppercase tracking-widest text-muted-foreground">Current Asset Holdings</h3>
-                <div className="flex gap-2">
-                  <Button variant="outline" size="sm" onClick={refreshPrices} disabled={isRefreshing} className="flex items-center gap-1 text-xs border-deco-gold/40 text-deco-gold hover:bg-deco-gold/10 font-display uppercase tracking-wider">
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="outline" size="sm" onClick={refreshPrices} disabled={isDemoMode || isRefreshing} className="flex items-center gap-1 text-xs border-deco-gold/40 text-deco-gold hover:bg-deco-gold/10 font-display uppercase tracking-wider">
                     <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} /> Refresh Live Prices
                   </Button>
                   <Button variant="outline" size="sm" onClick={addAsset} className="flex items-center gap-1 text-xs border-white/20 text-white hover:bg-white/10 font-display uppercase tracking-wider">
@@ -534,7 +509,7 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
 
           </CardContent>
           <CardFooter className="bg-slate-950/80 border-t border-white/10 py-4">
-            <div className="flex w-full items-center justify-between">
+            <div className="flex w-full flex-wrap gap-2 items-center justify-between">
               <Button 
                 onClick={updateCalculations} 
                 className={isDirty 
@@ -544,11 +519,11 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
               >
                 {isDirty ? "Recalculate Model" : "Model Updated"}
               </Button>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <div className="flex flex-col items-end">
                   <Button 
                     onClick={handleSnapshot} 
-                    disabled={isSnapshotting || isDirty || plan.id === 'new'} 
+                    disabled={scope.kind !== 'account' || isSnapshotting || isDraftDirty || isDirty || plan.id === 'new'}
                     variant="outline"
                     className="border-white/20 text-white hover:bg-white/10 font-display uppercase tracking-wider text-xs flex items-center gap-2"
                   >
@@ -559,7 +534,7 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
                 <div className="flex flex-col items-end">
                   <Button 
                     onClick={handleBackfill} 
-                    disabled={isBackfilling || isDirty || plan.id === 'new' || !plan.details.startDate} 
+                    disabled={scope.kind !== 'account' || isBackfilling || isDraftDirty || isDirty || plan.id === 'new' || !plan.details.startDate}
                     variant="outline"
                     className="border-deco-gold/40 text-deco-gold hover:bg-deco-gold/10 font-display uppercase tracking-wider text-xs flex items-center gap-2"
                   >
@@ -570,7 +545,7 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
                 <div className="flex flex-col items-end">
                   <Button 
                     onClick={handleSave} 
-                    disabled={saving}
+                    disabled={saving || isDemoMode}
                     className="bg-deco-gold hover:bg-deco-brass text-slate-950 font-display uppercase tracking-widest text-xs font-semibold"
                   >
                     {saving ? "Saving..." : (plan.id === 'new' ? 'Save Plan' : 'Update Settings')}
@@ -578,7 +553,7 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
                 </div>
               </div>
             </div>
-            {error && <p className="text-rose-400 text-xs mt-2">{error}</p>}
+            {error && <p role="alert" className="text-rose-400 text-xs mt-2">{error}</p>}
           </CardFooter>
         </Card>
       </div>
@@ -631,11 +606,11 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
               </div>
             </div>
 
-            <LiveOptionsScanner 
+            {!isDemoMode && <LiveOptionsScanner
               availableCash={results.computedCash} 
               priorityAsset={results.priorityAsset}
               priorityGap={results.priorityGap}
-            />
+            />}
 
             <div className="border-t border-white/10 pt-6 mt-6">
               <h3 className="text-xs font-display uppercase tracking-widest text-deco-gold mb-2">Project Long-Term</h3>
@@ -646,14 +621,14 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
                 <Button 
                   variant="outline" 
                   className="w-full sm:w-auto border-deco-gold/40 text-deco-gold hover:bg-deco-gold/10 text-xs font-display uppercase tracking-wider"
-                  onClick={() => router.push(`/savings?balance=${results.computedCash + results.computedEquity}&returnRate=${plan.details.targetAnnualReturn}`)}
+                  onClick={() => navigate(`/savings?plan=new&balance=${results.computedCash + results.computedEquity}&returnRate=${plan.details.targetAnnualReturn}`)}
                 >
                   Convert to Savings Plan
                 </Button>
                 <Button 
                   variant="outline" 
                   className="w-full sm:w-auto border-white/20 text-white hover:bg-white/10 text-xs font-display uppercase tracking-wider"
-                  onClick={() => router.push(`/income?balance=${results.computedCash + results.computedEquity}&returnRate=${plan.details.targetAnnualReturn}`)}
+                  onClick={() => navigate(`/income?plan=new&balance=${results.computedCash + results.computedEquity}&returnRate=${plan.details.targetAnnualReturn}`)}
                 >
                   Convert to Income Plan
                 </Button>
@@ -664,7 +639,7 @@ export default function DeploymentDashboard({ planId }: { planId?: string | null
         </Card>
       </div>
 
-      <HistoryTracker planId={plan.id} />
+      <HistoryTracker planId={plan.id} revision={historyRevision} />
     </main>
   );
 }

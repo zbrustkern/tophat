@@ -122,7 +122,11 @@ describe('useBudgetCalculations', () => {
       ...mockGlobalSettings, 
       activePlans: { housePlanId: 'house1', incomePlanId: 'income1' } 
     };
-    const data = result.current.calculateBudgetData(mockBudgetPlan, settingsWithHouse, [...allPlans, mockHousePlanOwned]);
+    const automatic = result.current.calculateBudgetData(mockBudgetPlan, settingsWithHouse, [...allPlans, mockHousePlanOwned]);
+    expect(automatic.waterfall.annualCoreBudget).toBe(30000);
+    expect(automatic.issues.join(' ')).toContain('housing row');
+    const optedIn = { ...mockBudgetPlan, details: { ...mockBudgetPlan.details, includeHousing: true } };
+    const data = result.current.calculateBudgetData(optedIn, settingsWithHouse, [...allPlans, mockHousePlanOwned]);
 
     // House costs: 
     // Mortgage payment: 300000 loan, 4% rate, 360 months -> ~1432.25/mo

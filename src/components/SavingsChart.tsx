@@ -1,6 +1,6 @@
 "use client"
 
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, ResponsiveContainer } from 'recharts';
+import { LineChart, Line, XAxis, YAxis, CartesianGrid } from 'recharts';
 
 import {
     ChartConfig,
@@ -11,18 +11,22 @@ import {
     ChartLegendContent,
  } from "@/components/ui/chart"
 
-interface SavingsChartProps {
-  chartData: {
+interface SavingsPoint {
     year: number;
+    age?: number;
     balance: number;
     targetBalance?: number;
     totalSaved: number;
     projectedIncome: number;
-  }[];
+}
+
+interface SavingsChartProps {
+  chartData: SavingsPoint[];
+  secondaryChartData?: SavingsPoint[];
   isThumbnail?: boolean;
 }
 
-export function SavingsChart({ chartData, isThumbnail = false }: SavingsChartProps) {
+export function SavingsChart({ chartData, secondaryChartData, isThumbnail = false }: SavingsChartProps) {
     const chartConfig = {
         balance: {
             label: "Balance",
@@ -33,8 +37,12 @@ export function SavingsChart({ chartData, isThumbnail = false }: SavingsChartPro
             color: "#60a5fa",
         },
         projectedIncome: {
-            label: "Passive Income $",
+            label: "Annual After-Tax Retirement Income",
             color: "#ffc658",
+        },
+        secondaryBalance: {
+            label: "What-If Balance",
+            color: "#d4af37",
         },
         targetBalance: {
             label: "Target",
@@ -43,11 +51,12 @@ export function SavingsChart({ chartData, isThumbnail = false }: SavingsChartPro
     } satisfies ChartConfig
 
     // For thumbnails, we'll use a subset of the data
-    const thumbnailData = isThumbnail ? chartData.filter((_, index) => index % 5 === 0) : chartData;
+    const comparisonByYear = new Map(secondaryChartData?.map(point => [point.year, point]));
+    const mergedData = chartData.map(point => ({ ...point, secondaryBalance: comparisonByYear.get(point.year)?.balance }));
+    const thumbnailData = isThumbnail ? mergedData.filter((_, index) => index % 5 === 0 || index === mergedData.length - 1) : mergedData;
 
     return (
-        <ChartContainer config={chartConfig} className={isThumbnail ? "h-[100px] w-full" : "min-h-[200px] w-half"}>
-          <ResponsiveContainer width="100%" height="100%">
+        <ChartContainer config={chartConfig} className={isThumbnail ? "h-[100px] w-full" : "h-[250px] w-full sm:h-[340px]"}>
             <LineChart
               data={thumbnailData}
               margin={{
@@ -61,14 +70,13 @@ export function SavingsChart({ chartData, isThumbnail = false }: SavingsChartPro
               <XAxis dataKey="year" hide={isThumbnail} />
               <YAxis 
                 yAxisId="left" 
-                label={isThumbnail ? undefined : { value: 'Balance ($)', angle: -90, position: 'insideLeft', offset: 0, dy: 0 }}
-                tickFormatter={(value) => `$${value.toLocaleString()}`}
+                tickFormatter={value => '$' + Number(value).toLocaleString('en-US', { notation: 'compact' })}
                 hide={isThumbnail}
               />
               {!isThumbnail && (
                 <>
                   <ChartTooltip content={<ChartTooltipContent />} />
-                  <ChartLegend content={<ChartLegendContent />} />
+                  <ChartLegend content={<ChartLegendContent className="flex-wrap gap-x-3 gap-y-1" />} />
                 </>
               )}
               <Line
@@ -78,18 +86,25 @@ export function SavingsChart({ chartData, isThumbnail = false }: SavingsChartPro
                 activeDot={{ r: 8 }}
                 yAxisId="left" 
               />
-              <Line 
+              {secondaryChartData && <Line
+                type="monotone"
+                dataKey="secondaryBalance"
+                stroke={chartConfig.secondaryBalance.color}
+                strokeDasharray="5 5"
+                yAxisId="left"
+              />}
+              <Line
                 type="monotone"
                 dataKey="totalSaved"
                 stroke={chartConfig.totalSaved.color}
                 yAxisId="left" 
               />
-              <Line
+              {chartData[0]?.age !== undefined && <Line
                 type="monotone"
                 dataKey="projectedIncome"
                 stroke={chartConfig.projectedIncome.color}
-                yAxisId="left" 
-              />
+                yAxisId="left"
+              />}
               <Line
                 type="monotone"
                 dataKey="targetBalance"
@@ -98,7 +113,6 @@ export function SavingsChart({ chartData, isThumbnail = false }: SavingsChartPro
                 yAxisId="left" 
               />
             </LineChart>
-          </ResponsiveContainer>
         </ChartContainer>
     );
 }

@@ -1,22 +1,20 @@
-"use client"
+"use client";
 
 import { Suspense } from 'react';
-import { useSearchParams } from 'next/navigation';
 import DeploymentDashboard from '@/components/DeploymentDashboard';
-
-import { usePlanNavigation } from '@/hooks/usePlanNavigation';
+import { PlannerRoute } from '@/components/PlannerRoute';
 
 function TacticalAllocationContent() {
-  const { planId, isReady } = usePlanNavigation('rebalance', '/tactical-allocation');
-  
-  if (!isReady) return <div>Loading...</div>;
-  
-  return <DeploymentDashboard planId={planId} />;
+  return (
+    <PlannerRoute planType="rebalance">
+      {(planId, editorKey) => <DeploymentDashboard key={editorKey} planId={planId} />}
+    </PlannerRoute>
+  );
 }
 
 export default function TacticalAllocationPage() {
   return (
-    <Suspense fallback={<div>Loading...</div>}>
+    <Suspense fallback={<div role="status">Loading plans…</div>}>
       <TacticalAllocationContent />
     </Suspense>
   );

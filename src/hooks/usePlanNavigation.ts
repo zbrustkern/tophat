@@ -1,43 +1,79 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { usePlans } from '@/contexts/PlansContext';
+import { useFinanceScope } from '@/contexts/FinanceScope';
+import type { Plan, PlanType } from '@/types/chart';
 
-/**
- * Hook to manage routing for planner pages.
- * Defaults to the first saved plan of the specified type if no planId is in the URL.
- * Redirects to ?plan=new if there are no saved plans of that type.
- * @param planType The type of plan (e.g. 'savings', 'income', 'college', etc.)
- * @param basePath The base route path (e.g. '/savings', '/tactical-allocation')
- * @returns The resolved plan ID, or null if creating a new plan or still loading.
- */
-export function usePlanNavigation(planType: string, basePath: string) {
+export const plannerPaths = {
+  income: '/income',
+  savings: '/savings',
+  college: '/college',
+  house: '/house',
+  budget: '/budget',
+  rebalance: '/tactical-allocation',
+} as const satisfies Partial<Record<PlanType, string>>;
+
+export type EditorPlanType = keyof typeof plannerPaths;
+const draftKey = 'draftId';
+
+export function planLocationIdentity(pathname: string, query: string) {
+  const params = new URLSearchParams(query);
+  const id = params.get('plan');
+  return JSON.stringify([pathname, id, id === 'new' ? params.get(draftKey) : null]);
+}
+
+export function planHref(basePath: string, query: string, id: string, restartDraft = false) {
+  const params = new URLSearchParams(query);
+  params.set('plan', id);
+  if (restartDraft) {
+    const revision = Number(params.get(draftKey));
+    params.set(draftKey, String(Number.isSafeInteger(revision + 1) ? revision + 1 : 1));
+  } else {
+    params.delete(draftKey);
+  }
+  return `${basePath}?${params.toString()}`;
+}
+
+export function resolvePlanRoute(planType: EditorPlanType, rawId: string | null, plans: Plan[], loading: boolean, error: string | null) {
+  if (rawId === 'new') return { status: 'ready', planId: null } as const;
+
+  if (rawId === null) {
+    if (loading) return { status: 'loading' } as const;
+    if (error) return { status: 'unavailable', message: error } as const;
+    return { status: 'default', id: plans.find(plan => plan.planType === planType)?.id ?? 'new' } as const;
+  }
+
+  // A previously loaded plan can stay open if the listener later encounters an error.
+  const plan = plans.find(plan => plan.id === rawId);
+  if (plan?.planType === planType) return { status: 'ready', planId: plan.id } as const;
+  if (loading) return { status: 'loading' } as const;
+  if (error) return { status: 'unavailable', message: error } as const;
+  if (plan) return { status: 'wrong-type', message: 'This saved plan belongs to a different planner.' } as const;
+  return { status: 'missing', message: 'This saved plan could not be found.' } as const;
+}
+
+export function usePlanNavigation(planType: EditorPlanType) {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const { plans, loading } = usePlans();
-  
-  const rawPlanId = searchParams.get('plan');
-  const [resolvedPlanId, setResolvedPlanId] = useState<string | null>(rawPlanId === 'new' ? null : rawPlanId);
-  const [isReady, setIsReady] = useState(false);
+  const { plans, loading, error } = usePlans();
+  const { scope } = useFinanceScope();
+  const rawId = searchParams.get('plan');
+  const query = searchParams.toString();
+  const path = plannerPaths[planType];
+  const resolution = scope.key === 'loading'
+    ? { status: 'loading' } as const
+    : resolvePlanRoute(planType, rawId, plans, loading, error);
+  const defaultId = resolution.status === 'default' ? resolution.id : null;
 
   useEffect(() => {
-    if (loading) return;
+    if (defaultId) router.replace(`${planHref(path, query, defaultId)}${window.location.hash}`);
+  }, [defaultId, path, query, router]);
 
-    if (!rawPlanId) {
-      // Find all plans of the requested type
-      const typePlans = plans.filter(p => p.planType === planType);
-      
-      if (typePlans.length > 0) {
-        // Auto-select the first plan
-        router.replace(`${basePath}?plan=${typePlans[0].id}`);
-      } else {
-        // No plans exist, route to new plan state
-        router.replace(`${basePath}?plan=new`);
-      }
-    } else {
-      setResolvedPlanId(rawPlanId === 'new' ? null : rawPlanId);
-      setIsReady(true);
-    }
-  }, [loading, rawPlanId, plans, router, planType, basePath]);
-
-  return { planId: resolvedPlanId, isReady };
+  if (resolution.status !== 'ready') {
+    return { ...resolution, newPlanHref: planHref(path, query, 'new') };
+  }
+  return {
+    ...resolution,
+    editorKey: JSON.stringify([scope.key, planType, resolution.planId, resolution.planId === null ? searchParams.get(draftKey) : null]),
+  };
 }

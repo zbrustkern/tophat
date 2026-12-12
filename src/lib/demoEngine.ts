@@ -10,7 +10,7 @@ export const DEMO_SETTINGS: GlobalSettings = {
   filingStatus: 'MarriedJointly',
   stateOfResidence: 'TX',
   dependents: 2,
-  payors: ['Alex', 'Sam'],
+  payors: ['Alex', 'Sam', 'Joint'],
   incomes: [
     { payorId: 'Alex', amount: 180000 },
     { payorId: 'Sam', amount: 100000 }
@@ -41,7 +41,7 @@ export const DEMO_PLANS: Plan[] = [
       taxRate: 0.24,
       returnRate: 0.08,
       payorId: 'Joint'
-    } as any
+    }
   },
   {
     id: 'demo-savings',
@@ -49,12 +49,15 @@ export const DEMO_PLANS: Plan[] = [
     planType: 'savings',
     lastUpdated: new Date(),
     details: {
-      useGlobalSettings: true,
+      goalType: 'target_amount',
+      useGlobalSettings: false,
       targetAmount: 60000,
       currentBalance: 45000,
-      monthlyContribution: 1500,
-      interestRate: 0.05
-    } as any
+      timelineYears: 1,
+      returnRate: 0.05,
+      taxRate: 0.24,
+      taxType: 'postTax',
+    }
   },
   {
     id: 'demo-college',
@@ -62,14 +65,16 @@ export const DEMO_PLANS: Plan[] = [
     planType: 'college',
     lastUpdated: new Date(),
     details: {
-      useGlobalSettings: true,
-      childName: 'Maya & Leo',
+      calculationMode: 'goal',
+      targetDollarBasis: 'enrollment',
+      useGlobalSettings: false,
       targetAmount: 240000,
       currentBalance: 85000,
-      yearsUntilCollege: 10,
-      annualReturn: 0.07,
+      childAge: 8,
+      collegeAge: 18,
+      returnRate: 0.07,
       monthlyContribution: 800
-    } as any
+    }
   },
   {
     id: 'demo-house',
@@ -77,13 +82,16 @@ export const DEMO_PLANS: Plan[] = [
     planType: 'house',
     lastUpdated: new Date(),
     details: {
-      useGlobalSettings: true,
-      homeValue: 850000,
-      mortgageBalance: 450000,
+      status: 'owned',
+      currentValue: 850000,
+      currentLoanBalance: 450000,
+      originalLoanAmount: 550000,
       interestRate: 0.035,
-      monthlyPayment: 2850,
-      annualAppreciation: 0.04
-    } as any
+      remainingTermMonths: 228,
+      appreciationRate: 0.04,
+      annualPropertyTaxRate: 0.015,
+      state: 'TX',
+    }
   },
   {
     id: 'demo-rebalance',
@@ -91,16 +99,21 @@ export const DEMO_PLANS: Plan[] = [
     planType: 'rebalance',
     lastUpdated: new Date(),
     details: {
-      useGlobalSettings: true,
-      totalPortfolioValue: 1250000,
+      currentCash: 100000,
+      currentEquity: 1150000,
+      targetAnnualReturn: 0.08,
+      initialPrincipal: 1000000,
+      monthlyContribution: 2000,
+      mockVix: 15,
+      monthsElapsed: 36,
       assets: [
-        { symbol: 'VTI', name: 'Vanguard Total Stock Market ETF', targetPercent: 40, currentPercent: 42, currentPrice: 275 },
-        { symbol: 'VXUS', name: 'Vanguard Total International Stock ETF', targetPercent: 20, currentPercent: 18, currentPrice: 62 },
-        { symbol: 'BND', name: 'Vanguard Total Bond Market ETF', targetPercent: 20, currentPercent: 22, currentPrice: 73 },
-        { symbol: 'BTC', name: 'Bitcoin Reserve', targetPercent: 10, currentPercent: 10, currentPrice: 68000 },
-        { symbol: 'HYSA', name: 'High Yield Cash Reserve', targetPercent: 10, currentPercent: 8, currentPrice: 1 }
+        { id: 'demo-vti', symbol: 'VTI', type: 'equity', riskTier: 'core', price: 250, shares: 2100 },
+        { id: 'demo-vxus', symbol: 'VXUS', type: 'equity', riskTier: 'core', price: 60, shares: 3750 },
+        { id: 'demo-bnd', symbol: 'BND', type: 'equity', riskTier: 'core', price: 75, shares: 3600 },
+        { id: 'demo-btc', symbol: 'BTC', type: 'equity', riskTier: 'speculative', price: 65000, shares: 2 },
+        { id: 'demo-hysa', symbol: 'HYSA', type: 'cash', price: 1, shares: 100000 }
       ]
-    } as any
+    }
   },
   {
     id: 'demo-budget',
@@ -117,6 +130,6 @@ export const DEMO_PLANS: Plan[] = [
         { id: 'b5', payorId: 'Joint', bill: 'Utilities & Fiber', company: 'Austin Energy', category: 'utilities', monthlyAmount: 380 },
         { id: 'b6', payorId: 'Sam', bill: 'Dining & Entertainment', company: 'Credit Card Float', category: 'dining', monthlyAmount: 950 }
       ]
-    } as any
+    }
   }
 ];

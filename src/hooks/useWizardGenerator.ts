@@ -1,232 +1,146 @@
-import { useWizard } from '@/components/onboarding/WizardProvider';
-import { usePlanManagement } from '@/hooks/usePlanManagement';
+import { useMemo, useRef } from 'react';
+import { doc, writeBatch } from 'firebase/firestore';
+import { useWizard, type WizardState } from '@/components/onboarding/WizardProvider';
+import { useFinanceScope } from '@/contexts/FinanceScope';
 import { useSettings } from '@/contexts/SettingsContext';
-import { Plan, IncomePlan, BudgetPlan, RebalancePlan, SavingsPlan, CollegePlan, HousePlan, GlobalSettings } from '@/types/chart';
-// @ts-ignore
-import { v4 as uuidv4 } from 'uuid';
+import { usePlans } from '@/contexts/PlansContext';
+import { db } from '@/lib/firebase/clientApp';
+import { planDocumentData } from '@/lib/firebase/planStorage';
+import { valuePortfolio } from '@/lib/portfolioValue';
+import type { BudgetLineItem, GlobalSettings, Plan, RebalanceDetails } from '@/types/chart';
+
+const expenseLabels = {
+  housing: ['Housing (extra)', 'Housing'], utilities: ['Utilities', 'Housing'],
+  auto: ['Auto (extra)', 'Living'], food: ['Food & dining', 'Living'],
+  insurance: ['Insurance & healthcare', 'Living'], kids: ['Kids, pets & other', 'Living'],
+  discretionary: ['Discretionary', 'Discretionary']
+};
+
+function valid(value: number, label: string, min = 0, max = Number.MAX_VALUE) {
+  if (!Number.isFinite(value) || value < min || value > max) throw new Error('Review ' + label + '.');
+  return value;
+}
+
+function planName(name: string) {
+  const value = name.trim();
+  if (!value || value.length > 200) throw new Error('Each plan needs a name of 1 to 200 characters.');
+  return value;
+}
+
+export function buildWizardPlans(state: WizardState, sessionId: string, startedAt: Date, settings: GlobalSettings | null): Plan[] {
+  const years = valid(state.retirementAge - state.age, 'the years until retirement', 0, 120);
+  valid(state.age, 'the current age', 0, 120);
+  valid(state.retirementAge, 'the retirement age', 0, 120);
+  if (!Number.isInteger(years)) throw new Error('Enter a whole number of years to retirement.');
+  const saveRate = valid(state.savingsRate, 'the savings rate', 0, 1);
+  const opening = valid(state.startingBalance, 'the starting balance');
+  const taxRate = valid(settings?.taxRate ?? .24, 'the income tax rate', 0, 1);
+  const returnRate = valid(settings?.returnRate ?? .07, 'the annual return', -1);
+  if (returnRate === -1) throw new Error('The annual return must exceed −100%.');
+  const withdrawalRate = valid(settings?.withdrawalRate ?? .04, 'the withdrawal rate', 0, 1);
+  const base = { lastUpdated: startedAt, membership: 'standalone' as const };
+  const id = (kind: string, key: string) => sessionId + '-' + kind + '-' + key;
+  const incomes = state.incomes.length ? state.incomes : [{ id: 'primary', source: 'Primary income', amount: state.primaryIncome, expectedGrowth: state.raiseRate }];
+  const plans: Plan[] = incomes.map((income, index) => ({
+    ...base, id: id('income', income.id), planName: planName(income.source), planType: 'income',
+    details: {
+      income: valid(income.amount, 'annual income'), raiseRate: valid(income.expectedGrowth, 'income growth', -1),
+      balance: index === 0 ? opening : 0, saveRate, taxRate, returnRate, withdrawalRate,
+      taxType: 'preTax', autoEscalateSavings: state.autoEscalate, escalationRate: .01,
+      timelineYears: years, useGlobalSettings: false
+    }
+  }));
+  const lineItems: BudgetLineItem[] = [];
+  for (const key of Object.keys(expenseLabels) as (keyof typeof expenseLabels)[]) {
+    const amount = valid(state.budget[key], 'monthly ' + key + ' expenses');
+    const [bill, category] = expenseLabels[key];
+    if (amount > 0) lineItems.push({ id: key, bill, category, monthlyAmount: amount, company: '', notes: '', payorId: 'Joint' });
+  }
+  for (const debt of state.debts) {
+    const payment = valid(debt.payment, 'the debt payment');
+    valid(debt.balance, 'the debt balance');
+    valid(debt.rate, 'the debt interest rate');
+    if (payment > 0) lineItems.push({ id: debt.id, bill: planName(debt.name), category: debt.type === 'Mortgage' ? 'Housing' : 'Debt',
+      company: '', notes: debt.type, monthlyAmount: payment, payorId: 'Joint' });
+  }
+  if (lineItems.length) plans.push({ ...base, id: id('budget', 'core'), planName: 'Core budget', planType: 'budget', details: { lineItems } });
+
+  for (const account of state.assets) {
+    const cashAccount = account.type === 'Checking' || account.type === 'Savings';
+    const details: RebalanceDetails = {
+      currentCash: 0, currentEquity: 0, initialPrincipal: 0, targetAnnualReturn: returnRate, monthlyContribution: 0,
+      mockVix: 15, monthsElapsed: 0,
+      assets: account.isPlaceholder ? [] : account.holdings.map(holding => ({
+        id: holding.id, symbol: planName(holding.ticker), price: valid(holding.price, 'the holding price'),
+        shares: valid(holding.shares, 'the share count'), type: cashAccount || holding.riskTier === 'cash' ? 'cash' : 'equity',
+        ...(holding.riskTier === 'cash' || cashAccount ? {} : { riskTier: holding.riskTier })
+      }))
+    };
+    const value = valuePortfolio(details);
+    details.currentCash = value.cash;
+    details.currentEquity = value.equity;
+    details.initialPrincipal = valid(value.cash + value.equity, 'the account balance');
+    plans.push({ ...base, id: id('asset', account.id), planName: planName(account.name), planType: 'rebalance', details });
+  }
+
+  for (const goal of state.goals) {
+    const targetAmount = valid(goal.targetAmount ?? NaN, 'the savings target');
+    const timelineYears = valid(goal.timelineYears ?? NaN, 'the goal date', 0, 120);
+    if (!Number.isInteger(timelineYears)) throw new Error('Enter a whole number of years to the goal.');
+    const linkedPortfolioIds = goal.linkedAssetIds.map(assetId => {
+      if (!state.assets.some(a => a.id === assetId)) throw new Error('Review the accounts linked to ' + goal.name + '.');
+      return id('asset', assetId);
+    });
+    const identity = { ...base, id: id('goal', goal.id), planName: planName(goal.name) };
+    const funding = { currentBalance: 0, returnRate, linkedPortfolioIds, useGlobalSettings: false };
+    if (goal.type === 'college') {
+      const childAge = valid(goal.childAge ?? 0, 'the child’s age', 0, 120);
+      const collegeAge = valid(childAge + timelineYears, 'the enrollment age', 0, 120);
+      plans.push({ ...identity, planType: 'college', details: {
+        ...funding, calculationMode: 'contribution', childAge, collegeAge,
+        targetAmount, targetDollarBasis: 'enrollment', monthlyContribution: 0
+      } });
+    } else {
+      const retirement = goal.type === 'income_stream';
+      plans.push({ ...identity, planType: 'savings', details: {
+        ...funding, taxRate,
+        ...(retirement ? { goalType: 'income_stream', desiredIncome: targetAmount, currentAge: state.age,
+          retirementAge: state.age + timelineYears, withdrawalRate } : { goalType: 'target_amount', targetAmount, timelineYears })
+      } });
+    }
+  }
+  return plans;
+}
 
 export function useWizardGenerator() {
-  const { state } = useWizard();
-  const { savePlan } = usePlanManagement<Plan>();
-  const { settings, updateSettings } = useSettings();
+  const { state, sessionId, startedAt } = useWizard();
+  const { scope, isCurrentScope } = useFinanceScope();
+  const { settings, loading: settingsLoading, error: settingsError } = useSettings();
+  const { acceptSavedPlan } = usePlans();
+  const submitting = useRef<Promise<void> | null>(null);
+  const preview = useMemo(() => {
+    try { return { plans: buildWizardPlans(state, sessionId, startedAt, settings), error: '' }; }
+    catch (err) { return { plans: [], error: err instanceof Error ? err.message : 'Review your inputs.' }; }
+  }, [state, sessionId, startedAt, settings]);
 
-  const generateAndSave = async () => {
-    const timestamp = new Date();
-    const newPlans: Plan[] = [];
-
-    // 1. Generate Income Plan
-    const incomePlanId = uuidv4();
-    let totalIncome: number;
-    let avgGrowth: number;
-    let saveRate: number;
-    let initialBalance: number;
-    let autoEscalate: boolean;
-
-    if (state.incomes.length > 0) {
-      totalIncome = state.incomes.reduce((sum, inc) => sum + inc.amount, 0);
-      avgGrowth = state.incomes.reduce((sum, inc) => sum + inc.expectedGrowth, 0) / state.incomes.length;
-      saveRate = state.savingsRate ?? 0.15;
-      initialBalance = state.startingBalance ?? 25000;
-      autoEscalate = state.autoEscalate ?? true;
-    } else {
-      totalIncome = state.primaryIncome || 100000;
-      avgGrowth = state.raiseRate ?? 0.03;
-      saveRate = state.savingsRate ?? 0.15;
-      initialBalance = state.startingBalance ?? 25000;
-      autoEscalate = state.autoEscalate ?? true;
+  async function generateAndSave() {
+    if (scope.kind !== 'account' || !isCurrentScope() || !db) throw new Error('Sign in to save these plans.');
+    if (settingsLoading || settingsError) throw new Error('Wait for your household settings to load before saving.');
+    if (preview.error) throw new Error(preview.error);
+    if (submitting.current) return submitting.current;
+    const batch = writeBatch(db);
+    for (const plan of preview.plans) {
+      batch.set(doc(db, 'users', scope.uid, 'plans', plan.id), planDocumentData(plan, scope.uid));
     }
-
-    const incomePlan: IncomePlan = {
-      id: incomePlanId,
-      planName: 'Primary Income',
-      planType: 'income',
-      lastUpdated: timestamp,
-      details: {
-        income: totalIncome,
-        raiseRate: avgGrowth,
-        saveRate: saveRate,
-        balance: initialBalance,
-        taxRate: 0.24,
-        returnRate: 0.07,
-        useGlobalSettings: true,
-        taxType: 'preTax',
-        autoEscalateSavings: autoEscalate,
-        escalationRate: 0.01,
-      }
-    };
-    newPlans.push(incomePlan);
-
-    // 2. Generate Budget Plan (only if items added or housing/auto debts exist)
-    let budgetPlanId: string | undefined = undefined;
-    const baseHousing = state.debts.filter(d => d.type === 'Mortgage').reduce((sum, d) => sum + d.payment, 0);
-    const baseAuto = state.debts.filter(d => d.type === 'Auto Loan').reduce((sum, d) => sum + d.payment, 0);
-    const hasBudgetValue = Object.values(state.budget).some(v => v > 0);
-    
-    if (hasBudgetValue || baseHousing > 0 || baseAuto > 0) {
-      const generatedBudgetId = uuidv4();
-      budgetPlanId = generatedBudgetId;
-      const lineItems = [
-        { id: uuidv4(), bill: 'Housing (Extra)', company: 'Various', monthlyAmount: state.budget.housing, category: 'Housing', payorId: 'Joint' },
-        { id: uuidv4(), bill: 'Utilities', company: 'Various', monthlyAmount: state.budget.utilities, category: 'Housing', payorId: 'Joint' },
-        { id: uuidv4(), bill: 'Auto (Extra)', company: 'Various', monthlyAmount: state.budget.auto, category: 'Living', payorId: 'Joint' },
-        { id: uuidv4(), bill: 'Food & Dining', company: 'Various', monthlyAmount: state.budget.food, category: 'Living', payorId: 'Joint' },
-        { id: uuidv4(), bill: 'Insurance & Healthcare', company: 'Various', monthlyAmount: state.budget.insurance, category: 'Living', payorId: 'Joint' },
-        { id: uuidv4(), bill: 'Kids, Pets, Other', company: 'Various', monthlyAmount: state.budget.kids, category: 'Living', payorId: 'Joint' },
-        { id: uuidv4(), bill: 'Discretionary', company: 'Various', monthlyAmount: state.budget.discretionary, category: 'Discretionary', payorId: 'Joint' }
-      ];
-      
-      if (baseHousing > 0) lineItems.push({ id: uuidv4(), bill: 'Mortgage (from Debts)', company: 'Lender', monthlyAmount: baseHousing, category: 'Housing', payorId: 'Joint' });
-      if (baseAuto > 0) lineItems.push({ id: uuidv4(), bill: 'Auto Loan (from Debts)', company: 'Lender', monthlyAmount: baseAuto, category: 'Living', payorId: 'Joint' });
-
-      const budgetPlan: BudgetPlan = {
-        id: generatedBudgetId,
-        planName: 'Core Budget',
-        planType: 'budget',
-        lastUpdated: timestamp,
-        details: {
-          lineItems
-        }
-      };
-      newPlans.push(budgetPlan);
+    const commit = batch.commit().then(() => {
+      if (!isCurrentScope()) throw new Error('The profile changed while plans were saving.');
+      preview.plans.forEach(acceptSavedPlan);
+    });
+    submitting.current = commit;
+    try { await commit; } catch (error) {
+      submitting.current = null;
+      throw error;
     }
-
-    // 3. Generate Portfolios (Assets) (only if assets added)
-    const portfolioIds: string[] = [];
-    if (state.assets.length > 0) {
-      state.assets.forEach(asset => {
-        const portfolioId = uuidv4();
-        portfolioIds.push(portfolioId);
-        
-        const totalBalance = asset.isPlaceholder ? 0 : asset.holdings.reduce((sum, h) => sum + (h.shares * h.price), 0);
-        const isPureCash = asset.type === 'Checking' || asset.type === 'Savings';
-
-        const portfolio: RebalancePlan = {
-          id: portfolioId,
-          planName: asset.name,
-          planType: 'rebalance',
-          lastUpdated: timestamp,
-          details: {
-            assets: asset.isPlaceholder ? [] : asset.holdings.map(h => ({
-              id: h.id,
-              symbol: h.ticker,
-              type: h.riskTier === 'cash' ? 'cash' : 'equity',
-              price: h.price,
-              shares: h.shares,
-              riskTier: h.riskTier === 'cash' ? undefined : h.riskTier
-            })),
-            portfolioPurpose: asset.isPlaceholder ? undefined : 'Core Wealth',
-            targetAnnualReturn: 0.07,
-            initialPrincipal: totalBalance,
-            currentCash: isPureCash ? totalBalance : (asset.holdings.filter(h => h.riskTier === 'cash').reduce((sum, h) => sum + h.shares * h.price, 0)),
-            currentEquity: isPureCash ? 0 : (asset.holdings.filter(h => h.riskTier !== 'cash').reduce((sum, h) => sum + h.shares * h.price, 0)),
-            monthlyContribution: 0,
-            monthsElapsed: 0,
-            mockVix: 15
-          }
-        };
-        newPlans.push(portfolio);
-      });
-    }
-
-    // 4. Generate Goals (Savings, College, House) (only if goals added)
-    const savingsIds: string[] = [];
-    const collegeIds: string[] = [];
-    const houseIds: string[] = [];
-
-    if (state.goals.length > 0) {
-      state.goals.forEach(goal => {
-        const goalId = uuidv4();
-        if (goal.type === 'college') {
-          collegeIds.push(goalId);
-          const cp: CollegePlan = {
-            id: goalId,
-            planName: goal.name,
-            planType: 'college',
-            lastUpdated: timestamp,
-            details: {
-              calculationMode: 'goal',
-              childAge: 0,
-              collegeAge: goal.timelineYears || 18,
-              currentBalance: 0,
-              returnRate: 0.07,
-              targetAmount: goal.targetAmount || 40000,
-              monthlyContribution: 0,
-              linkedPortfolioIds: []
-            }
-          };
-          newPlans.push(cp);
-        } else if (goal.type === 'house') {
-          houseIds.push(goalId);
-          const hp: HousePlan = {
-            id: goalId,
-            planName: goal.name,
-            planType: 'house',
-            lastUpdated: timestamp,
-            details: {
-              status: 'owned',
-              currentValue: goal.targetAmount || 500000,
-              originalLoanAmount: (goal.targetAmount || 500000) * 0.8,
-              currentLoanBalance: (goal.targetAmount || 500000) * 0.8,
-              interestRate: 0.07,
-              remainingTermMonths: 360,
-              linkedPortfolioIds: []
-            }
-          };
-          newPlans.push(hp);
-        } else {
-          savingsIds.push(goalId);
-          const sp: SavingsPlan = {
-            id: goalId,
-            planName: goal.name,
-            planType: 'savings',
-            lastUpdated: timestamp,
-            details: {
-              goalType: goal.type === 'income_stream' ? 'income_stream' : 'target_amount',
-              targetAmount: goal.targetAmount || 100000,
-              timelineYears: goal.timelineYears || 10,
-              currentBalance: 0,
-              taxRate: 0.15,
-              returnRate: 0.07,
-              linkedPortfolioIds: []
-            }
-          };
-          newPlans.push(sp);
-        }
-      });
-    }
-
-    // Save all to Firestore
-    for (const plan of newPlans) {
-      await savePlan(plan);
-    }
-
-    // 5. Update Global Settings
-    const newSettings: GlobalSettings = {
-      taxRate: 0.24,
-      returnRate: 0.07,
-      withdrawalRate: 0.04,
-      inflationRate: 0.03,
-      payors: ['Joint'],
-      ...settings,
-      currentAge: state.age,
-      retirementAge: state.retirementAge,
-      incomes: state.incomes.length > 0 
-        ? state.incomes.map(i => ({ payorId: 'Joint', amount: i.amount }))
-        : [{ payorId: 'Joint', amount: totalIncome }],
-      activePlans: {
-        ...(settings?.activePlans || {}),
-        incomePlanIds: [incomePlanId],
-        budgetPlanId: budgetPlanId,
-        savingsPlanIds: savingsIds.length > 0 ? savingsIds : undefined,
-        collegePlanIds: collegeIds.length > 0 ? collegeIds : undefined,
-        housePlanId: houseIds.length > 0 ? houseIds[0] : undefined,
-        portfolioPlanId: portfolioIds.length > 0 ? portfolioIds[0] : undefined
-      }
-    };
-    await updateSettings(newSettings);
-    
-    return true;
-  };
-
-  return { generateAndSave };
+  }
+  return { ...preview, generateAndSave, canSave: scope.kind === 'account' && !!db && !settingsLoading && !settingsError };
 }

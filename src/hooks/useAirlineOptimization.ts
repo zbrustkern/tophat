@@ -16,6 +16,14 @@ export interface AirlineOptimizationResult {
   shifts: { category: SpendCategory; amountShifted: number }[];
 }
 
+function spendStatusPoints(card: CreditCard | undefined, annualSpend: number, airline: 'united' | 'american') {
+  const rules = card?.statusRules;
+  const expectedType = airline === 'united' ? 'PQP' : 'LP';
+  if (rules?.airline !== airline || rules.type !== expectedType) return 0;
+  const points = Math.floor(Math.max(0, annualSpend) / (rules.earnRate || (airline === 'united' ? 15 : 1)));
+  return rules.annualCap ? Math.min(points, rules.annualCap) : points;
+}
+
 export function useAirlineOptimization(
   monthlySpend: MonthlySpend,
   valuations: Valuations,
@@ -50,21 +58,16 @@ export function useAirlineOptimization(
   const calculate = (): AirlineOptimizationResult => {
     const categories: SpendCategory[] = ['groceries', 'gas', 'dining', 'travel', 'wholesale', 'other'];
 
-    let baselinePoints = targetAirline === 'united' ? organicStatusPoints.united : organicStatusPoints.american;
+    const cardsById = new Map(ALL_CARDS.map(card => [card.id, card]));
+    const spendByCard = new Map<string, number>();
+    for (const category of categories) {
+      const { cardId, spend } = walletResult.categoryBreakdown[category];
+      spendByCard.set(cardId, (spendByCard.get(cardId) ?? 0) + spend);
+    }
 
-    // Add baseline points from the current wallet
-    categories.forEach(cat => {
-      const breakdown = walletResult.categoryBreakdown[cat];
-      const card = ALL_CARDS.find(c => c.id === breakdown.cardId) || ALL_CARDS[0];
-      const annualSpend = breakdown.spend;
-
-      if (card.statusRules.airline === targetAirline) {
-        if (card.statusRules.type === 'PQP' && targetAirline === 'united') {
-          baselinePoints += Math.floor(annualSpend / (card.statusRules.earnRate || 15));
-        } else if (card.statusRules.type === 'LP' && targetAirline === 'american') {
-          baselinePoints += Math.floor(annualSpend / (card.statusRules.earnRate || 1));
-        }
-      }
+    let baselinePoints = organicStatusPoints[targetAirline];
+    spendByCard.forEach((spend, cardId) => {
+      baselinePoints += spendStatusPoints(cardsById.get(cardId), spend, targetAirline);
     });
 
     const baselineTier = getTierFromPoints(baselinePoints, targetAirline);
@@ -104,22 +107,23 @@ export function useAirlineOptimization(
 
     for (const cat of orderedCategories) {
       if (newPoints >= targetTierReq) break;
-      const annualSpend = walletResult.categoryBreakdown[cat].spend;
-      if (annualSpend === 0) continue;
+      const { cardId, spend: annualSpend, yield: baselineYieldForCat } = walletResult.categoryBreakdown[cat];
+      if (annualSpend <= 0 || cardId === targetCard.id) continue;
 
-      const baselineYieldForCat = walletResult.categoryBreakdown[cat].yield;
+      const displacedCard = cardsById.get(cardId);
+      const displacedSpend = spendByCard.get(cardId) ?? 0;
+      const targetSpend = spendByCard.get(targetCard.id) ?? 0;
+      const targetGain = spendStatusPoints(targetCard, targetSpend + annualSpend, targetAirline)
+        - spendStatusPoints(targetCard, targetSpend, targetAirline);
+      const displacedLoss = spendStatusPoints(displacedCard, displacedSpend, targetAirline)
+        - spendStatusPoints(displacedCard, displacedSpend - annualSpend, targetAirline);
+      const pointsGained = targetGain - displacedLoss;
+      if (pointsGained <= 0) continue;
+
       const targetYieldForCat = annualSpend * getCardValuePerDollar(targetCard, cat);
-      
-      const yieldDiff = baselineYieldForCat - targetYieldForCat;
-      
-      let pointsGained = 0;
-      if (targetCard.statusRules.type === 'PQP' && targetAirline === 'united') {
-        pointsGained = Math.floor(annualSpend / (targetCard.statusRules.earnRate || 15));
-      } else if (targetCard.statusRules.type === 'LP' && targetAirline === 'american') {
-        pointsGained = Math.floor(annualSpend / (targetCard.statusRules.earnRate || 1));
-      }
-
-      newYield -= yieldDiff;
+      spendByCard.set(cardId, displacedSpend - annualSpend);
+      spendByCard.set(targetCard.id, targetSpend + annualSpend);
+      newYield += targetYieldForCat - baselineYieldForCat;
       newPoints += pointsGained;
       shifts.push({ category: cat, amountShifted: annualSpend });
     }

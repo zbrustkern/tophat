@@ -27,6 +27,7 @@ export interface GlobalSettings {
     collegePlanIds?: string[];
     budgetPlanId?: string;
     portfolioPlanId?: string;
+    portfolioPlanIds?: string[];
     housePlanId?: string;
   };
 }
@@ -35,6 +36,9 @@ export interface GlobalSettings {
 export type PlanType = 'income' | 'savings' | 'house' | 'car' | 'college' | 'debt' | 'rebalance' | 'budget' | 'inheritance';
 
 export interface BasePlan {
+  // Missing only on legacy documents. Saving a scenario never changes household membership.
+  membership?: 'standalone' | 'baseline' | 'variant';
+  sourcePlanId?: string;
   id: string;
   planName: string;
   planType: PlanType;
@@ -49,6 +53,9 @@ export interface DisasterConfig {
 
 // Income Plan Types
 export interface IncomeDetails {
+  currentAge?: number;
+  timelineYears?: number;
+  retirementTaxRate?: number;
   income: number;
   raiseRate: number;
   saveRate: number;
@@ -94,6 +101,7 @@ export interface SavingsDetails {
   
   // For 'income_stream'
   desiredIncome?: number;
+  plannedMonthlySavings?: number;
   currentAge?: number;
   retirementAge?: number;
   withdrawalRate?: number;
@@ -131,6 +139,9 @@ export type SavingsChartData = {
 // College Plan Types
 export interface CollegeDetails {
   calculationMode: 'goal' | 'contribution';
+  targetDollarBasis?: 'today' | 'enrollment';
+  tuitionInflationRate?: number;
+  projectionDate?: string; // YYYY-MM-DD for a saved, dated scenario
   childAge: number;
   collegeAge: number;
   currentBalance: number;
@@ -148,6 +159,7 @@ export interface CollegePlan extends BasePlan {
 }
 
 export type CollegeChartData = {
+  date?: string;
   age: number;
   balance: number;
   totalContributions: number;
@@ -197,6 +209,8 @@ export interface BudgetLineItem {
 }
 
 export interface BudgetDetails {
+  monthlyTakeHome?: number;
+  includeHousing?: boolean;
   lineItems: BudgetLineItem[];
   useGlobalSettings?: boolean;
 }

@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label';
 import { ShieldCheck, Mail, Lock, KeyRound, Sparkles, AlertCircle, X, ArrowRight } from 'lucide-react';
 import { signInWithGoogle, signInWithEmail, signUpWithEmail } from '@/lib/firebase/auth';
 import { useAuth } from '@/contexts/AuthContext';
+import { confirmPlanNavigation } from '@/hooks/usePlanEditorNavigation';
 import { useToast } from '@/hooks/use-toast';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 
@@ -43,6 +44,7 @@ export function AuthModal({ isOpen, onClose, defaultTab = 'signin' }: AuthModalP
   if (!isOpen) return null;
 
   const handleGoogleSignIn = async () => {
+    if (!confirmPlanNavigation()) return;
     setLoading(true);
     setErrorMsg(null);
     try {
@@ -67,6 +69,7 @@ export function AuthModal({ isOpen, onClose, defaultTab = 'signin' }: AuthModalP
       return;
     }
 
+    if (!confirmPlanNavigation()) return;
     setLoading(true);
     setErrorMsg(null);
 

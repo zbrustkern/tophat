@@ -1,6 +1,6 @@
 "use client"
  
-import { Bar, BarChart, CartesianGrid, XAxis, YAxis, Line, ComposedChart, ResponsiveContainer } from "recharts"
+import { Bar, CartesianGrid, XAxis, YAxis, Line, ComposedChart } from "recharts"
 import { IncomeChartData } from '@/types/chart';
 
 import {
@@ -25,7 +25,7 @@ export function IncomeChart({ chartData, secondaryChartData, isThumbnail = false
         color: "#2563eb",
       },
       conservativeIncome: {
-        label: "Passive Income",
+        label: "Annual Gross Retirement Income",
         color: "#60a5fa",
       },
       secondaryBalance: {
@@ -33,13 +33,14 @@ export function IncomeChart({ chartData, secondaryChartData, isThumbnail = false
         color: "#93c5fd",
       },
       secondaryConservativeIncome: {
-        label: "Comparison Income",
+        label: "Comparison Annual Gross Income",
         color: "#bfdbfe",
       },
     } satisfies ChartConfig
 
-    const mergedData = chartData.map((primaryPoint, index) => {
-      const secondaryPoint = secondaryChartData?.[index];
+    const comparisonByYear = new Map(secondaryChartData?.map(point => [point.year, point]));
+    const mergedData = chartData.map(primaryPoint => {
+      const secondaryPoint = comparisonByYear.get(primaryPoint.year);
       return {
         ...primaryPoint,
         secondaryBalance: secondaryPoint?.balance,
@@ -48,11 +49,10 @@ export function IncomeChart({ chartData, secondaryChartData, isThumbnail = false
     });
 
     // For thumbnails, we'll use a subset of the data
-    const thumbnailData = isThumbnail ? mergedData.filter((_, index) => index % 5 === 0) : mergedData;
+    const thumbnailData = isThumbnail ? mergedData.filter((_, index) => index % 5 === 0 || index === mergedData.length - 1) : mergedData;
 
     return (
-        <ChartContainer config={chartConfig} className={isThumbnail ? "h-[100px] w-full" : "min-h-[200px] w-half"}>
-          <ResponsiveContainer width="100%" height="100%">
+        <ChartContainer config={chartConfig} className={isThumbnail ? "h-[100px] w-full" : "h-[250px] w-full sm:h-[340px]"}>
             <ComposedChart data={thumbnailData}>
               <CartesianGrid vertical={false} strokeDasharray="3 3" />
               <XAxis
@@ -64,21 +64,19 @@ export function IncomeChart({ chartData, secondaryChartData, isThumbnail = false
               />
               <YAxis 
                 yAxisId="left" 
-                label={isThumbnail ? undefined : { value: 'Balance ($)', angle: -90, position: 'insideLeft', offset: 0, dy: 0 }}
-                tickFormatter={(value) => `$${value.toLocaleString()}`}
+                tickFormatter={value => '$' + Number(value).toLocaleString('en-US', { notation: 'compact' })}
                 hide={isThumbnail}
               />
               <YAxis 
                 yAxisId="right" 
                 orientation="right" 
-                label={isThumbnail ? undefined : { value: 'Passive Income ($)', angle: 90, position: 'insideRight', dy: 0 }}
-                tickFormatter={(value) => `$${value.toLocaleString()}`}
+                tickFormatter={value => '$' + Number(value).toLocaleString('en-US', { notation: 'compact' })}
                 hide={isThumbnail}
               />
               {!isThumbnail && (
                 <>
                   <ChartTooltip content={<ChartTooltipContent />} />
-                  <ChartLegend content={<ChartLegendContent />} />
+                  <ChartLegend content={<ChartLegendContent className="flex-wrap gap-x-3 gap-y-1" />} />
                 </>
               )}
               <Line
@@ -116,7 +114,6 @@ export function IncomeChart({ chartData, secondaryChartData, isThumbnail = false
                 yAxisId="right" 
               />
             </ComposedChart>
-          </ResponsiveContainer>
         </ChartContainer>
     )
 }

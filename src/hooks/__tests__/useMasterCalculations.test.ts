@@ -80,18 +80,10 @@ describe('useMasterCalculations', () => {
     expect(year39.totalNetWorth).toBeGreaterThan(year24.totalNetWorth);
     expect(data.trajectory.every(pt => pt.totalNetWorth > 0)).toBe(true);
 
-    // 4. Retirement Goal: falls back to 80% replacement of take-home income
-    // Target income: 68,000 * 0.80 = 54,400
-    expect(data.retirementGoal.targetAnnualIncome).toBe(54400);
-    expect(data.retirementGoal.requiredPortfolio).toBe(54400 / 0.04);
-    expect(data.retirementGoal.retirementAge).toBe(65);
-    expect(data.retirementGoal.yearsToRetirement).toBe(35);
-    expect(data.retirementGoal.projectedNetWorthAtRetirement).toBeGreaterThan(data.retirementGoal.requiredPortfolio);
-    expect(data.retirementGoal.isAchieved).toBe(true);
-    expect(data.retirementGoal.statusMessage).toContain('fully funded by age 65');
+    expect(data).not.toHaveProperty('retirementGoal');
   });
 
-  it('1b. Retirement goal with zero savings shows deficit and required adjustment', () => {
+  it('1b. Zero savings does not invent a retirement target or recommend an adjustment', () => {
     const mockLowSavingsIncomePlan: IncomePlan = {
       ...mockIncomePlan,
       details: {
@@ -109,10 +101,8 @@ describe('useMasterCalculations', () => {
     expect(data).not.toBeNull();
     if (!data) return;
 
-    expect(data.retirementGoal.isAchieved).toBe(false);
-    expect(data.retirementGoal.monthlyAdjustmentNeeded).toBeGreaterThan(0);
-    expect(data.retirementGoal.statusMessage).toContain(data.retirementGoal.targetAnnualIncome.toLocaleString());
-    expect(data.retirementGoal.statusMessage).toContain('additional');
+    expect(data.trajectory.every(point => point.savingsBalance === 0)).toBe(true);
+    expect(data).not.toHaveProperty('retirementGoal');
   });
 
   it('2. Full master calculations when Budget is added (budget waterfall takes precedence)', () => {
@@ -149,9 +139,7 @@ describe('useMasterCalculations', () => {
     expect(data.waterfall.takeHome).toBe(68000);
     expect(data.waterfall.netCashFlow).toBe(68000 - 39600); // 28,400
 
-    // Retirement goal uses the calculated annualCoreBudget instead of 80% fallback
-    expect(data.retirementGoal.targetAnnualIncome).toBe(39600);
-    expect(data.retirementGoal.requiredPortfolio).toBe(39600 / 0.04);
+    expect(data).not.toHaveProperty('retirementGoal');
 
     // Trajectory expenses match budget
     expect(data.trajectory[0].expenses).toBe(39600);

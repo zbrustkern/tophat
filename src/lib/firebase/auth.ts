@@ -13,17 +13,14 @@ export type User = FirebaseUser;
 
 export function onAuthStateChanged(cb: (user: User | null) => void): () => void {
   if (!auth) {
-    console.error('Auth is not initialized');
+    cb(null);
     return () => {};
   }
   return _onAuthStateChanged(auth, cb);
 }
 
 export async function signInWithGoogle(): Promise<void> {
-  if (!auth) {
-    console.error('Auth is not initialized');
-    return;
-  }
+  if (!auth) throw new Error('Auth is not initialized');
   const provider = new GoogleAuthProvider();
   try {
     await signInWithPopup(auth, provider);
@@ -44,10 +41,7 @@ export async function signUpWithEmail(email: string, pass: string) {
 }
 
 export async function signOut(): Promise<void> {
-  if (!auth) {
-    console.error('Auth is not initialized');
-    return;
-  }
+  if (!auth) throw new Error('Auth is not initialized');
   try {
     return auth.signOut();
   } catch (error) {

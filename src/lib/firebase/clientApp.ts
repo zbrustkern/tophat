@@ -1,6 +1,6 @@
 import { initializeApp, getApps, FirebaseApp } from "firebase/app";
-import { getAuth, Auth } from "firebase/auth";
-import { getFirestore, Firestore } from "firebase/firestore";
+import { getAuth, Auth, connectAuthEmulator } from "firebase/auth";
+import { getFirestore, Firestore, connectFirestoreEmulator } from "firebase/firestore";
 import { getStorage, FirebaseStorage } from "firebase/storage";
 import { getFirebaseConfig } from "./config";
 
@@ -19,6 +19,11 @@ if (typeof window !== "undefined") {
         auth = getAuth(firebaseApp);
         db = getFirestore(firebaseApp);
         storage = getStorage(firebaseApp);
+        if (process.env.NODE_ENV === 'development' && config.projectId === 'demo-tophat-local' &&
+            ['localhost', '127.0.0.1'].includes(window.location.hostname)) {
+          connectAuthEmulator(auth, 'http://127.0.0.1:19099', { disableWarnings: true });
+          connectFirestoreEmulator(db, '127.0.0.1', 18080);
+        }
       } else {
         firebaseApp = getApps()[0];
         auth = getAuth(firebaseApp);

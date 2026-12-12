@@ -27,9 +27,9 @@ describe('useIncomeCalculations', () => {
     
     expect(data).toHaveLength(25);
     
-    // First year: 2024
+    // First projection year
     const firstYear = data[0];
-    expect(firstYear.year).toBe(2024);
+    expect(firstYear.year).toBe(new Date().getFullYear() + 1);
     expect(firstYear.income).toBe(100000);
     // netContribution = 0.20 * 100000 = 20000
     expect(firstYear.netContribution).toBe(20000);
@@ -63,9 +63,9 @@ describe('useIncomeCalculations', () => {
     
     expect(data).toHaveLength(25);
     
-    // First year: 2024
+    // First projection year
     const firstYear = data[0];
-    expect(firstYear.year).toBe(2024);
+    expect(firstYear.year).toBe(new Date().getFullYear() + 1);
     expect(firstYear.income).toBe(120000);
     // netContribution = fixed saveAmount = 30000
     expect(firstYear.netContribution).toBe(30000);
@@ -101,8 +101,8 @@ describe('useSavingsCalculations', () => {
     expect(chartData).toHaveLength(66); // age 30 to 95 inclusive
     
     expect(requiredSavings).toBeGreaterThan(0);
-    // At age 64 (index 34, 35 compounding periods), the projected income should be very close to 80000
-    expect(chartData[34].projectedIncome).toBeCloseTo(80000, -2);
+    // At age 65 (index 35, 35 compounding periods), the projected income should be very close to 80000
+    expect(chartData[35].projectedIncome).toBeCloseTo(80000, -2);
   });
 
   it('should calculate savings data using custom withdrawalRate (SWR)', () => {
@@ -130,7 +130,7 @@ describe('useSavingsCalculations', () => {
     expect(chartData).toHaveLength(66);
     
     expect(requiredSavings).toBeGreaterThan(0);
-    // At age 64 (index 34, 35 compounding periods), the projected income should be very close to 80000
-    expect(chartData[34].projectedIncome).toBeCloseTo(80000, -2);
+    // At age 65 (index 35, 35 compounding periods), the projected income should be very close to 80000
+    expect(chartData[35].projectedIncome).toBeCloseTo(80000, -2);
   });
 });

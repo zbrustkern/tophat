@@ -2,6 +2,8 @@
 
 import { useState, useEffect } from 'react';
 import { useSettings } from '@/contexts/SettingsContext';
+import { useDemoMode } from '@/contexts/DemoModeContext';
+import { selectHousehold } from '@/lib/householdSelection';
 import { usePlans } from '@/contexts/PlansContext';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -13,7 +15,12 @@ import { SUPPORTED_STATES, FilingStatus } from '@/lib/taxes/brackets';
 
 export default function SettingsPage() {
   const { settings, loading, error, updateSettings } = useSettings();
-  const { plans } = usePlans();
+  const { isDemoMode } = useDemoMode();
+  const { plans, loading: plansLoading, error: planError } = usePlans();
+  const [notice, setNotice] = useState('');
+  const referenced = (name: string) => name === 'Joint' || plansLoading || !!planError || plans.some(p =>
+    (p.planType === 'income' && p.details.payorId === name) ||
+    (p.planType === 'budget' && p.details.lineItems?.some(line => line.payorId === name)));
   const [formData, setFormData] = useState<GlobalSettings | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -25,11 +32,17 @@ export default function SettingsPage() {
 
   const handleSave = async () => {
     if (!formData) return;
+    if (formData.payors.some(name => !name.trim()) || new Set(formData.payors).size !== formData.payors.length) {
+      setNotice('Each person needs a unique, nonempty name.');
+      return;
+    }
+    setNotice('');
     setIsSaving(true);
     try {
       await updateSettings(formData);
+      setNotice('Settings saved.');
     } catch (err) {
-      console.error("Failed to save settings:", err);
+      setNotice(err instanceof Error ? err.message : 'Save failed. Please retry.');
     }
     setIsSaving(false);
   };
@@ -67,7 +80,9 @@ export default function SettingsPage() {
 
   const handleAddPayor = () => {
     if (!formData) return;
-    const newName = `Person ${formData.payors.length + 1}`;
+    let index = 1;
+    while (formData.payors.includes(`Person ${index}`)) index++;
+    const newName = `Person ${index}`;
     setFormData(prev => {
       if (!prev) return prev;
       return {
@@ -112,8 +127,12 @@ export default function SettingsPage() {
     );
   }
 
+  const selected = selectHousehold(plans, formData.activePlans);
+  const available = plans.filter(p => p.membership !== 'variant');
   return (
     <main className="max-w-4xl mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
+      {notice && <p role="status">{notice}</p>}
+      {isDemoMode && <p>Demo settings are read-only.</p>}
       {error && (
         <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-sm text-amber-300 text-xs">
           {error}
@@ -127,7 +146,7 @@ export default function SettingsPage() {
             but you can override them on a per-plan basis.
           </p>
         </div>
-        <Button onClick={handleSave} disabled={isSaving} className="bg-deco-gold hover:bg-deco-brass text-slate-950 font-display uppercase tracking-widest text-xs font-semibold">
+        <Button onClick={handleSave} disabled={isSaving || isDemoMode} className="bg-deco-gold hover:bg-deco-brass text-slate-950 font-display uppercase tracking-widest text-xs font-semibold">
           {isSaving ? "Saving..." : "Save Settings"}
         </Button>
       </div>
@@ -301,90 +320,46 @@ export default function SettingsPage() {
         {/* Active Plans */}
         <Card className="md:col-span-2 bg-card/60 backdrop-blur-md border border-deco-gold/20 shadow-2xl rounded-sm">
           <CardHeader className="pb-3 border-b border-white/10">
-            <CardTitle className="text-lg font-display uppercase tracking-widest text-deco-gold">Active Master Plans</CardTitle>
-            <CardDescription className="text-xs text-muted-foreground">Select which plans feed into your Master Dashboard.</CardDescription>
+            <CardTitle className="text-lg font-display uppercase tracking-widest text-deco-gold">Household plans</CardTitle>
+            <CardDescription className="text-xs text-muted-foreground">Include each job and account once. Saved scenarios stay separate. Selected Income plans replace the baseline income list. Goals never create automatic payments.</CardDescription>
           </CardHeader>
           <CardContent className="pt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label className="text-xs font-display uppercase tracking-widest text-muted-foreground">Income Plan</Label>
-              <select
-                value={formData.activePlans?.incomePlanId || ''}
-                onChange={(e) => setFormData({ ...formData, activePlans: { ...formData.activePlans, incomePlanId: e.target.value } })}
-                className="h-10 w-full rounded-sm border border-white/20 bg-slate-950 text-white px-3 py-2 text-xs font-sans"
-              >
-                <option value="">None</option>
-                {plans.filter(p => p.planType === 'income').map(p => (
-                  <option key={p.id} value={p.id}>{p.planName}</option>
-                ))}
-              </select>
-            </div>
-            <div className="space-y-2">
-              <Label className="text-xs font-display uppercase tracking-widest text-muted-foreground">Savings Plan</Label>
-              <select
-                value={formData.activePlans?.savingsPlanId || ''}
-                onChange={(e) => setFormData({ ...formData, activePlans: { ...formData.activePlans, savingsPlanId: e.target.value } })}
-                className="h-10 w-full rounded-sm border border-white/20 bg-slate-950 text-white px-3 py-2 text-xs font-sans"
-              >
-                <option value="">None</option>
-                {plans.filter(p => p.planType === 'savings').map(p => (
-                  <option key={p.id} value={p.id}>{p.planName}</option>
-                ))}
-              </select>
-            </div>
-            <div className="space-y-2">
-              <Label className="text-xs font-display uppercase tracking-widest text-muted-foreground">College Plans</Label>
-              <div className="space-y-2 border border-white/20 rounded-sm p-3 bg-slate-950 min-h-[40px]">
-                {plans.filter(p => p.planType === 'college').map(p => (
-                  <label key={p.id} className="flex items-center gap-2 text-xs text-white cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={formData.activePlans?.collegePlanIds?.includes(p.id) || false}
-                      onChange={(e) => {
-                        const currentIds = formData.activePlans?.collegePlanIds || [];
-                        const newIds = e.target.checked 
-                          ? [...currentIds, p.id] 
-                          : currentIds.filter(id => id !== p.id);
-                        setFormData({
-                          ...formData,
-                          activePlans: { ...formData.activePlans, collegePlanIds: newIds }
-                        });
-                      }}
-                      className="rounded border-white/20 bg-slate-900 text-deco-gold focus:ring-deco-gold h-4 w-4"
-                    />
+            {selected.issues.map(issue => <p key={issue} className="text-amber-300 text-sm">{issue}</p>)}
+            {([
+              ['income', 'Income', 'incomePlanIds', 'incomePlanId', selected.income],
+              ['savings', 'Savings goals', 'savingsPlanIds', 'savingsPlanId', selected.savings],
+              ['college', 'College goals', 'collegePlanIds', 'collegePlanId', selected.college],
+              ['rebalance', 'Portfolios', 'portfolioPlanIds', 'portfolioPlanId', selected.portfolios]
+            ] as const).map(([type, label, key, legacy, included]) => (
+              <fieldset key={type} className="space-y-2 p-3 border border-white/20 rounded-sm">
+                <legend className="px-1 text-sm">{label}</legend>
+                {available.filter(p => p.planType === type).map(p => (
+                  <label key={p.id} className="flex items-center gap-2 text-sm">
+                    <input type="checkbox" checked={included.some(item => item.id === p.id)}
+                      onChange={event => {
+                        const ids = included.map(item => item.id);
+                        const next = event.target.checked ? [...ids, p.id] : ids.filter(id => id !== p.id);
+                        setFormData({ ...formData, activePlans: { ...formData.activePlans, [key]: next, [legacy]: '' } });
+                      }} />
                     {p.planName}
                   </label>
                 ))}
-                {plans.filter(p => p.planType === 'college').length === 0 && (
-                  <span className="text-muted-foreground text-xs italic">None</span>
-                )}
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label className="text-xs font-display uppercase tracking-widest text-muted-foreground">Budget Plan</Label>
-              <select
-                value={formData.activePlans?.budgetPlanId || ''}
-                onChange={(e) => setFormData({ ...formData, activePlans: { ...formData.activePlans, budgetPlanId: e.target.value } })}
-                className="h-10 w-full rounded-sm border border-white/20 bg-slate-950 text-white px-3 py-2 text-xs font-sans"
-              >
-                <option value="">None</option>
-                {plans.filter(p => p.planType === 'budget').map(p => (
-                  <option key={p.id} value={p.id}>{p.planName}</option>
-                ))}
-              </select>
-            </div>
-            <div className="space-y-2">
-              <Label className="text-xs font-display uppercase tracking-widest text-muted-foreground">Portfolio Plan</Label>
-              <select
-                value={formData.activePlans?.portfolioPlanId || ''}
-                onChange={(e) => setFormData({ ...formData, activePlans: { ...formData.activePlans, portfolioPlanId: e.target.value } })}
-                className="h-10 w-full rounded-sm border border-white/20 bg-slate-950 text-white px-3 py-2 text-xs font-sans"
-              >
-                <option value="">None</option>
-                {plans.filter(p => p.planType === 'rebalance').map(p => (
-                  <option key={p.id} value={p.id}>{p.planName}</option>
-                ))}
-              </select>
-            </div>
+                {!available.some(p => p.planType === type) && <small>No saved plans</small>}
+              </fieldset>
+            ))}
+            {(['budget', 'house'] as const).map(type => (
+              <label key={type} className="space-y-2 text-sm capitalize">
+                {type}
+                <select className="block h-10 w-full rounded-sm border border-white/20 bg-slate-950 px-3"
+                  value={selected[type]?.id ?? ''}
+                  onChange={event => setFormData({ ...formData, activePlans: {
+                    ...formData.activePlans, [type + 'PlanId']: event.target.value
+                  } })}>
+                  <option value="">None</option>
+                  {available.filter(p => p.planType === type).map(p => <option value={p.id} key={p.id}>{p.planName}</option>)}
+                </select>
+              </label>
+            ))}
           </CardContent>
         </Card>
 
@@ -392,7 +367,7 @@ export default function SettingsPage() {
           <CardHeader className="flex flex-row justify-between items-start border-b border-white/10 pb-3">
             <div>
               <CardTitle className="text-lg font-display uppercase tracking-widest text-deco-gold">Household & Incomes</CardTitle>
-              <CardDescription className="text-xs text-muted-foreground">Manage the people in your household and their baseline annual income.</CardDescription>
+              <CardDescription className="text-xs text-muted-foreground">Manage the people in your household and their baseline annual income. Names in use are locked to preserve plan links.</CardDescription>
             </div>
             <Button onClick={handleAddPayor} variant="outline" size="sm" className="border-deco-gold/40 text-deco-gold hover:bg-deco-gold/10 text-xs font-display uppercase tracking-wider">Add Person</Button>
           </CardHeader>
@@ -407,7 +382,8 @@ export default function SettingsPage() {
                       <div className="space-y-2 flex-1 w-full">
                         <Label className="text-xs font-display uppercase tracking-widest text-muted-foreground">Name / Identifier</Label>
                         <Input 
-                          value={payorName} 
+                          value={payorName}
+                          disabled={referenced(payorName)}
                           onChange={(e) => handleUpdatePayor(payorName, e.target.value)} 
                           className="bg-slate-950 border-white/20 text-white font-sans text-xs focus:border-deco-gold"
                         />
@@ -423,6 +399,7 @@ export default function SettingsPage() {
                       </div>
                       <Button 
                         variant="destructive" 
+                        disabled={referenced(payorName)}
                         onClick={() => handleRemovePayor(payorName)}
                         className="bg-rose-500/20 text-rose-300 border border-rose-500/40 hover:bg-rose-500/30 text-xs font-display uppercase tracking-wider"
                       >

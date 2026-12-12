@@ -1,26 +1,23 @@
 "use client"
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import { useWizard } from './WizardProvider';
-import { useWizardGenerator } from '@/hooks/useWizardGenerator';
 import { useIncomeCalculations } from '@/hooks/usePlanCalculations';
 import { IncomeChart } from '@/components/IncomeChart';
 import { IncomePlan } from '@/types/chart';
 import { Button } from '@/components/ui/button';
-import { ArrowRight, Sparkles, TrendingUp, DollarSign, Percent, Calendar, ShieldCheck, Check } from 'lucide-react';
+import { ArrowRight, Sparkles, TrendingUp, DollarSign, Percent, Check } from 'lucide-react';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent } from '@/components/ui/card';
-import { useRouter } from 'next/navigation';
+import { useSettings } from '@/contexts/SettingsContext';
 
 export default function Step1Welcome() {
   const { state, updateState, nextStep } = useWizard();
-  const { generateAndSave } = useWizardGenerator();
+  const { settings } = useSettings();
   const { calculateIncomeData } = useIncomeCalculations();
-  const router = useRouter();
-  const [isLaunching, setIsLaunching] = useState(false);
+  const years = Math.max(0, state.retirementAge - state.age);
 
-  // Live 25-year projection calculation based on core inputs
   const previewPlan = useMemo<IncomePlan>(() => {
     return {
       id: 'preview',
@@ -28,21 +25,22 @@ export default function Step1Welcome() {
       planType: 'income',
       lastUpdated: new Date(),
       details: {
-        income: state.primaryIncome || 100000,
+        income: state.primaryIncome,
         raiseRate: state.raiseRate ?? 0.03,
         saveRate: state.savingsRate ?? 0.15,
         balance: state.startingBalance ?? 25000,
-        taxRate: 0.24,
-        returnRate: 0.07,
+        taxRate: settings?.taxRate ?? 0.24,
+        returnRate: settings?.returnRate ?? 0.07,
+        timelineYears: years,
         useGlobalSettings: false,
         taxType: 'preTax',
         autoEscalateSavings: state.autoEscalate,
         escalationRate: 0.01,
-        withdrawalRate: 0.04
+        withdrawalRate: settings?.withdrawalRate ?? 0.04
       }
     };
   }, [
-    state.primaryIncome,
+    years, settings, state.primaryIncome,
     state.raiseRate,
     state.savingsRate,
     state.startingBalance,
@@ -53,21 +51,9 @@ export default function Step1Welcome() {
     return calculateIncomeData(previewPlan);
   }, [calculateIncomeData, previewPlan]);
 
-  // Projected metrics at year 25
   const finalMetric = chartData[chartData.length - 1];
-  const finalBalance = finalMetric ? finalMetric.balance : 0;
-  const finalPassiveIncome = finalMetric ? finalMetric.conservativeIncome : 0;
-
-  const handleLaunchDashboard = async () => {
-    setIsLaunching(true);
-    try {
-      await generateAndSave();
-      router.push('/dashboard');
-    } catch (err) {
-      console.error('Launch failed, routing to processing step:', err);
-      updateState({ currentStep: 7 });
-    }
-  };
+  const finalBalance = finalMetric?.balance ?? state.startingBalance;
+  const finalPassiveIncome = finalMetric?.conservativeIncome ?? finalBalance * (settings?.withdrawalRate ?? .04);
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500 max-w-4xl mx-auto">
@@ -80,7 +66,7 @@ export default function Step1Welcome() {
           Tophat Wealth Engine
         </h1>
         <p className="text-sm text-muted-foreground max-w-xl mx-auto font-light">
-          Input your core financials to immediately preview your 25-year compounding wealth and passive income trajectory.
+          Input your core financials to immediately preview your balance and annual income at retirement.
         </p>
       </div>
 
@@ -98,7 +84,7 @@ export default function Step1Welcome() {
                 <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm">$</span>
                 <Input
                   type="number"
-                  value={state.primaryIncome || ''}
+                  value={state.primaryIncome}
                   onChange={e => updateState({ primaryIncome: parseInt(e.target.value) || 0 })}
                   className="pl-7 bg-slate-900 border-white/20 text-white placeholder:text-slate-500 h-11 text-base font-sans focus:border-deco-gold"
                   placeholder="100,000"
@@ -116,7 +102,7 @@ export default function Step1Welcome() {
                 <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm">$</span>
                 <Input
                   type="number"
-                  value={state.startingBalance || ''}
+                  value={state.startingBalance}
                   onChange={e => updateState({ startingBalance: parseInt(e.target.value) || 0 })}
                   className="pl-7 bg-slate-900 border-white/20 text-white placeholder:text-slate-500 h-11 text-base font-sans focus:border-deco-gold"
                   placeholder="25,000"
@@ -133,7 +119,7 @@ export default function Step1Welcome() {
               <div className="relative">
                 <Input
                   type="number"
-                  value={Math.round(state.savingsRate * 100) || ''}
+                  value={Number((state.savingsRate * 100).toFixed(6))}
                   onChange={e => updateState({ savingsRate: (parseFloat(e.target.value) || 0) / 100 })}
                   className="pr-7 bg-slate-900 border-white/20 text-white placeholder:text-slate-500 h-11 text-base font-sans focus:border-deco-gold"
                   placeholder="15"
@@ -149,7 +135,7 @@ export default function Step1Welcome() {
               <Label className="text-[11px] uppercase font-display tracking-widest text-muted-foreground">Current Age</Label>
               <Input
                 type="number"
-                value={state.age || ''}
+                value={state.age}
                 onChange={e => updateState({ age: parseInt(e.target.value) || 0 })}
                 className="bg-slate-900 border-white/20 text-white h-10 text-sm focus:border-deco-gold"
               />
@@ -159,7 +145,7 @@ export default function Step1Welcome() {
               <Label className="text-[11px] uppercase font-display tracking-widest text-muted-foreground">Retirement Age</Label>
               <Input
                 type="number"
-                value={state.retirementAge || ''}
+                value={state.retirementAge}
                 onChange={e => updateState({ retirementAge: parseInt(e.target.value) || 0 })}
                 className="bg-slate-900 border-white/20 text-white h-10 text-sm focus:border-deco-gold"
               />
@@ -200,21 +186,21 @@ export default function Step1Welcome() {
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
               <div>
                 <span className="text-xs font-display font-semibold uppercase tracking-wider text-deco-gold flex items-center gap-1.5">
-                  <TrendingUp className="h-4 w-4" /> 25-Year Trajectory Preview
+                  <TrendingUp className="h-4 w-4" /> Retirement preview
                 </span>
                 <span className="text-[11px] text-muted-foreground">
-                  Interactive real-time model (7% annual returns, 3% raises)
+                  {years} years · {Number(((settings?.returnRate ?? .07) * 100).toFixed(2))}% annual return
                 </span>
               </div>
               <div className="flex items-center gap-4 text-right">
                 <div className="p-2 rounded-sm bg-slate-950/80 border border-white/10">
-                  <span className="block text-[9px] uppercase tracking-wider text-muted-foreground">Year 25 Balance</span>
+                  <span className="block text-[9px] uppercase tracking-wider text-muted-foreground">Retirement balance</span>
                   <span className="text-sm font-bold text-deco-gold font-sans">
                     ${Math.round(finalBalance).toLocaleString()}
                   </span>
                 </div>
                 <div className="p-2 rounded-sm bg-slate-950/80 border border-white/10">
-                  <span className="block text-[9px] uppercase tracking-wider text-muted-foreground">Passive Income (4%)</span>
+                  <span className="block text-[9px] uppercase tracking-wider text-muted-foreground">Annual retirement income</span>
                   <span className="text-sm font-bold text-sky-400 font-sans">
                     ${Math.round(finalPassiveIncome).toLocaleString()}/yr
                   </span>
@@ -235,26 +221,16 @@ export default function Step1Welcome() {
               onClick={nextStep}
               className="w-full sm:w-auto border-white/20 hover:border-deco-gold/50 text-muted-foreground hover:text-white font-display uppercase tracking-wider text-xs px-6 py-6"
             >
-              Customize With Modular Power-Ups →
+              Add accounts, bills or goals
             </Button>
 
             <Button
               type="button"
-              onClick={handleLaunchDashboard}
-              disabled={isLaunching}
+              onClick={() => updateState({ currentStep: 7 })}
               size="lg"
               className="w-full sm:w-auto bg-deco-gold hover:bg-deco-brass text-slate-950 font-display uppercase tracking-widest font-semibold px-8 py-6 text-xs rounded-sm shadow-xl shadow-deco-gold/20"
             >
-              {isLaunching ? (
-                <span className="flex items-center gap-2">
-                  <span className="h-4 w-4 border-2 border-slate-950 border-t-transparent rounded-full animate-spin" />
-                  Generating Master Plan...
-                </span>
-              ) : (
-                <span className="flex items-center gap-2">
-                  <Sparkles className="h-4 w-4" /> Launch Master Dashboard <ArrowRight className="h-4 w-4 ml-1" />
-                </span>
-              )}
+              Review starter plan <ArrowRight className="ml-1 h-4 w-4" />
             </Button>
           </div>
         </CardContent>

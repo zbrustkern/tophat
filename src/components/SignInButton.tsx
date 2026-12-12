@@ -1,7 +1,9 @@
 import React from 'react';
 import { Button } from "@/components/ui/button";
 import { signInWithGoogle, signOut } from '@/lib/firebase/auth';
+import { useDemoMode } from '@/contexts/DemoModeContext';
 import { useAuth } from '@/contexts/AuthContext';
+import { confirmPlanNavigation } from '@/hooks/usePlanEditorNavigation';
 import { useToast } from '@/hooks/use-toast';
 
 function GoogleIcon() {
@@ -35,9 +37,12 @@ export default function SignInButton({ variant = 'navbar', onAvatarClick }: {
   onAvatarClick?: () => void;
 }) {
   const { user } = useAuth();
+  const { isDemoMode } = useDemoMode();
   const { toast } = useToast();
   const [isAuthModalOpen, setIsAuthModalOpen] = React.useState(false);
   const [authTab, setAuthTab] = React.useState<'signin' | 'signup'>('signin');
+
+  if (isDemoMode) return null;
 
   const handleSignIn = async () => {
     try {
@@ -53,6 +58,7 @@ export default function SignInButton({ variant = 'navbar', onAvatarClick }: {
   };
 
   const handleSignOut = async () => {
+    if (!confirmPlanNavigation()) return;
     try {
       await signOut();
       toast({

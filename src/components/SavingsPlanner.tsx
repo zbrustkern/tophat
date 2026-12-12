@@ -1,11 +1,11 @@
-import { useState, useEffect } from "react";
-import { useRouter } from 'next/navigation';
+import { useState } from "react";
+import { useRetirementComparison } from '@/hooks/useRetirementComparison';
+import { RetirementComparisonActions, RetirementResults, type RetirementMeasure } from '@/components/RetirementResults';
 import { useAuth } from '@/contexts/AuthContext';
 import { usePlans } from "@/contexts/PlansContext";
 import { useSettings } from "@/contexts/SettingsContext";
-import { SavingsPlan } from '@/types/chart';
-import { SavingsChartData } from '@/types/chart';
-import { useSavingsCalculations } from '@/hooks/usePlanCalculations';
+import type { GlobalSettings, Plan, SavingsPlan } from '@/types/chart';
+import { projectSavings } from '@/lib/calculations/retirement';
 import { usePlanManagement } from '@/hooks/usePlanManagement';
 import { SavingsChart } from "@/components/SavingsChart";
 import { Button } from "@/components/ui/button";
@@ -55,13 +55,16 @@ export default function SavingsPlanner({
   initialReturnRate?: number;
 }) {
   const { user } = useAuth();
-  const { plans } = usePlans();
+  const { plans, isDemoMode } = usePlans();
   const { settings } = useSettings();
-  const router = useRouter();
-  const [plan, setPlan] = useState<SavingsPlan>(() => {
+  const { plan, editPlan: setPlan, basePlan, comparison, beginComparison, resetComparison, exitComparison, saveVariant, completeSave } = useRetirementComparison<SavingsPlan>(() => {
     if (planId) {
       const existing = plans.find(p => p.id === planId);
-      if (existing && existing.planType === 'savings') return existing as SavingsPlan;
+      if (existing?.planType === 'savings') {
+        const details = existing.details;
+        const goalType = details.goalType ?? (details.desiredIncome !== undefined || details.targetAmount === undefined ? 'income_stream' : 'target_amount');
+        return { ...existing, details: { ...details, goalType } };
+      }
     }
     if (initialBalance !== undefined || initialReturnRate !== undefined) {
       return {
@@ -70,50 +73,61 @@ export default function SavingsPlanner({
           ...defaultPlan.details,
           currentBalance: initialBalance ?? defaultPlan.details.currentBalance,
           returnRate: initialReturnRate ?? defaultPlan.details.returnRate,
+          useGlobalSettings: initialReturnRate === undefined,
         }
       }
     }
     return defaultPlan;
-  });
-  const [chartData, setChartData] = useState<SavingsChartData[]>([]);
-  const [requiredSavings, setRequiredSavings] = useState(0);
-  const { calculateSavingsData } = useSavingsCalculations();
+  }, planId);
   const { loading, error, savePlan } = usePlanManagement<SavingsPlan>();
-  const [isDirty, setIsDirty] = useState(false);
-  const [hydratedPlanId, setHydratedPlanId] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (planId && planId !== hydratedPlanId && plans.length > 0) {
-      const existing = plans.find(p => p.id === planId);
-      if (existing && existing.planType === 'savings') {
-        setPlan(existing as SavingsPlan);
-        const { chartData: newChartData, requiredSavings: newRequiredSavings } = calculateSavingsData(existing as SavingsPlan, settings, plans);
-        setChartData(newChartData);
-        setRequiredSavings(newRequiredSavings);
-        setHydratedPlanId(planId);
-      }
-    }
-  }, [planId, plans, calculateSavingsData, hydratedPlanId]);
-
+  const [calculatedPlan, setCalculatedPlan] = useState<SavingsPlan | null>(planId ? basePlan : null);
+  const [targetUnit, setTargetUnit] = useState<'month' | 'year'>('month');
+  const inheritedSettings = comparison ? comparison.settings : settings;
+  const availablePlans = comparison ? comparison.plans : plans;
+  const portfolios = availablePlans.filter(saved => saved.planType === 'rebalance' && saved.membership !== 'variant');
+  const usesSettings = plan.details.useGlobalSettings !== false && inheritedSettings !== null;
   const effectiveDetails = {
     ...plan.details,
-    ...(plan.details.useGlobalSettings !== false && settings ? {
-      taxRate: settings.taxRate,
-      returnRate: settings.returnRate,
-      withdrawalRate: settings.withdrawalRate,
-      currentAge: settings.currentAge,
-      retirementAge: settings.retirementAge,
-    } : {})
+    ...(usesSettings ? {
+      taxRate: inheritedSettings.taxRate,
+      returnRate: inheritedSettings.returnRate,
+      withdrawalRate: inheritedSettings.withdrawalRate,
+      currentAge: inheritedSettings.currentAge,
+      retirementAge: inheritedSettings.retirementAge,
+    } : {}),
   };
+  const resultPlan = comparison?.starting ?? calculatedPlan;
+  const year = comparison?.year ?? new Date().getFullYear();
+  const starting = resultPlan ? savingsResult(resultPlan, inheritedSettings, availablePlans, year) : null;
+  const whatIf = comparison ? savingsResult(comparison.whatIf, inheritedSettings, availablePlans, year) : null;
+  const measures: RetirementMeasure[] = starting ? [
+    { label: 'Required savings / month', starting: starting.monthlySavings, whatIf: whatIf?.monthlySavings },
+    { label: 'Required balance at target date', starting: starting.balance, whatIf: whatIf?.balance },
+  ] : [];
+  if (starting && resultPlan?.details.goalType === 'income_stream') {
+    measures.push({ label: 'After-tax income goal / month', starting: starting.incomeGoal, whatIf: whatIf?.incomeGoal });
+    if (starting.taxRate > 0 || (whatIf?.taxRate ?? 0) > 0) {
+      measures.push({ label: 'Gross retirement income needed / month', starting: starting.grossIncome, whatIf: whatIf?.grossIncome });
+    }
+  }
+  if (starting && (starting.plannedMonthly !== null || (whatIf && whatIf.plannedMonthly !== null))) {
+    measures.push(
+      { label: 'Planned savings / month', starting: starting.plannedMonthly, whatIf: whatIf?.plannedMonthly },
+      { label: 'Savings gap / month', starting: starting.gap, whatIf: whatIf?.gap },
+    );
+  }
 
   const handleChange = (evt: React.ChangeEvent<HTMLInputElement>) => {
-    setIsDirty(true);
     const { name, value } = evt.target;
-    let newValue: string | number = value;
+    let newValue: string | number | undefined = value;
 
     // Handle percentage fields
     if (["taxRate", "returnRate", "withdrawalRate"].includes(name)) {
       newValue = parseFloat(value) / 100; // Convert from percentage to decimal
+    } else if (name === 'desiredIncome') {
+      newValue = Number(value) * (targetUnit === 'month' ? 12 : 1);
+    } else if (name === 'plannedMonthlySavings') {
+      newValue = value === '' ? undefined : Number(value);
     } else if (!["planName", "goalType", "taxType", "futureTaxRateScenario", "linkedPortfolioIds"].includes(name)) {
       newValue = Number(value);
     }
@@ -128,7 +142,6 @@ export default function SavingsPlanner({
   };
 
   const handleSelectChange = (name: string, value: string) => {
-    setIsDirty(true);
     setPlan(prev => ({
       ...prev,
       details: { ...prev.details, [name]: value }
@@ -136,7 +149,6 @@ export default function SavingsPlanner({
   };
 
   const handlePortfolioToggle = (portfolioId: string) => {
-    setIsDirty(true);
     setPlan(prev => {
       const currentIds = prev.details.linkedPortfolioIds || [];
       const newIds = currentIds.includes(portfolioId) 
@@ -150,18 +162,10 @@ export default function SavingsPlanner({
   };
 
   const handleGlobalToggleChange = (checked: boolean) => {
-    setIsDirty(true);
     setPlan(prev => ({
       ...prev,
       details: { ...prev.details, useGlobalSettings: checked }
     }));
-  };
-
-  const updateChart = () => {
-    setIsDirty(false)
-    const { chartData: newChartData, requiredSavings: newRequiredSavings } = calculateSavingsData({ ...plan, details: effectiveDetails }, settings, plans);
-    setChartData(newChartData);
-    setRequiredSavings(newRequiredSavings);
   };
 
   const handleSave = async () => {
@@ -171,22 +175,21 @@ export default function SavingsPlanner({
     }
 
     try {
-      const savedPlan = await savePlan(plan);
-      setPlan(savedPlan);
-      if (plan.id === 'new') {
-        router.push(`/savings?plan=${savedPlan.id}`);
+      if (comparison) {
+        await saveVariant(savePlan);
+      } else {
+        const savedPlan = await savePlan(basePlan);
+        completeSave(basePlan, savedPlan);
       }
     } catch (error) {
       console.error("Error saving plan:", error);
     }
   };
 
-  if (loading) return <div>Loading...</div>;
-  if (error) return <div>Error: {error}</div>;
-
   return (
     <main className="flex flex-col">
       <PlanSelector planType="savings" currentPlanId={planId || null} basePath="/savings" />
+      {error && <p role="alert" className="text-rose-400 text-sm">{error}</p>}
       <div className="m-1">
         <Card className="bg-card/60 backdrop-blur-md border border-deco-gold/20 shadow-2xl rounded-sm">
           <CardHeader className="space-y-1 pb-4 border-b border-white/10">
@@ -194,10 +197,11 @@ export default function SavingsPlanner({
               Savings Planner
             </CardTitle>
             <CardDescription className="text-muted-foreground font-light text-xs">
-              Plan for a retirement income stream or a specific savings target.
+              What do I need to save today for the retirement income I want?
             </CardDescription>
           </CardHeader>
-          <CardContent className="pt-6 space-y-6">
+          <CardContent>
+          <fieldset disabled={loading} className="pt-6 space-y-6">
             <PlanNameField value={plan.planName} onChange={handleChange} />
             
             <div className="mb-6 p-4 bg-slate-900/90 rounded-sm border border-deco-gold/30 shadow-sm flex items-center justify-between">
@@ -206,6 +210,8 @@ export default function SavingsPlanner({
                 <p className="text-xs text-muted-foreground">Sync Ages, Tax Rate, Return Rate, and Withdrawal Rate with your defaults.</p>
               </div>
               <Switch 
+                aria-label="Use Global Settings"
+                disabled={!!comparison}
                 checked={plan.details.useGlobalSettings !== false} 
                 onCheckedChange={handleGlobalToggleChange} 
               />
@@ -213,9 +219,9 @@ export default function SavingsPlanner({
 
             <div className="grid md:grid-cols-3 gap-6 mb-6">
               <div className="flex flex-col gap-1.5">
-                <Label className="text-sm font-medium text-gray-700">Goal Type</Label>
-                <Select value={plan.details.goalType || 'income_stream'} onValueChange={(val) => handleSelectChange('goalType', val)}>
-                  <SelectTrigger className="bg-white">
+                <Label className="text-sm font-medium text-slate-200">Goal Type</Label>
+                <Select disabled={!!comparison} value={plan.details.goalType} onValueChange={(val) => handleSelectChange('goalType', val)}>
+                  <SelectTrigger aria-label="Goal Type">
                     <SelectValue placeholder="Select Goal Type" />
                   </SelectTrigger>
                   <SelectContent>
@@ -226,9 +232,9 @@ export default function SavingsPlanner({
               </div>
 
               <div className="flex flex-col gap-1.5">
-                <Label className="text-sm font-medium text-gray-700">Tax Treatment</Label>
+                <Label className="text-sm font-medium text-slate-200">Tax Treatment</Label>
                 <Select value={plan.details.taxType || 'preTax'} onValueChange={(val) => handleSelectChange('taxType', val)}>
-                  <SelectTrigger className="bg-white">
+                  <SelectTrigger aria-label="Tax Treatment">
                     <SelectValue placeholder="Select Tax Treatment" />
                   </SelectTrigger>
                   <SelectContent>
@@ -240,9 +246,9 @@ export default function SavingsPlanner({
 
               {plan.details.goalType === 'income_stream' && (
                 <div className="flex flex-col gap-1.5">
-                  <Label className="text-sm font-medium text-gray-700">Future Tax Rate Scenario</Label>
+                  <Label className="text-sm font-medium text-slate-200">Future Tax Rate Scenario</Label>
                   <Select value={plan.details.futureTaxRateScenario || 'current'} onValueChange={(val) => handleSelectChange('futureTaxRateScenario', val)}>
-                    <SelectTrigger className="bg-white">
+                    <SelectTrigger aria-label="Future Tax Rate Scenario">
                       <SelectValue placeholder="Select Scenario" />
                     </SelectTrigger>
                     <SelectContent>
@@ -257,10 +263,10 @@ export default function SavingsPlanner({
               <div className="flex flex-col gap-2">
                 <Label className="text-xs font-display uppercase tracking-widest text-muted-foreground">Linked Portfolios</Label>
                 <div className="flex flex-col gap-1.5 p-3 border border-white/20 rounded-sm bg-slate-950 max-h-40 overflow-y-auto">
-                  {plans.filter(p => p.planType === 'rebalance').length === 0 && (
+                  {portfolios.length === 0 && (
                     <span className="text-xs text-muted-foreground italic">No portfolios available.</span>
                   )}
-                  {plans.filter(p => p.planType === 'rebalance').map(p => {
+                  {portfolios.map(p => {
                     const isChecked = (plan.details.linkedPortfolioIds || []).includes(p.id);
                     return (
                       <label key={p.id} className="flex items-center gap-2 text-xs cursor-pointer hover:bg-white/5 p-1 rounded text-white">
@@ -276,60 +282,66 @@ export default function SavingsPlanner({
                     );
                   })}
                 </div>
+                {plan.details.linkedPortfolioIds?.some(id => !portfolios.some(portfolio => portfolio.id === id)) && (
+                  <Button variant="outline" size="sm" onClick={() => setPlan(prev => ({
+                    ...prev, details: { ...prev.details, linkedPortfolioIds: [] },
+                  }))}>Use manual balance</Button>
+                )}
               </div>
             </div>
 
             <div className="grid md:grid-cols-3 gap-4">
               {plan.details.goalType === 'income_stream' ? (
                 <>
-                  <FormField label="Desired Annual Income ($)" name="desiredIncome" value={plan.details.desiredIncome ?? 0} onChange={handleChange} placeholder="100000" />
-                  <FormField label="Current Age" name="currentAge" value={effectiveDetails.currentAge ?? 0} onChange={handleChange} placeholder="30" disabled={plan.details.useGlobalSettings !== false} />
-                  <FormField label="Retirement Age" name="retirementAge" value={effectiveDetails.retirementAge ?? 0} onChange={handleChange} placeholder="65" disabled={plan.details.useGlobalSettings !== false} />
-                  <FormField label="Safe Withdrawal Rate (%)" name="withdrawalRate" value={effectiveDetails.withdrawalRate ?? 0.04} onChange={handleChange} placeholder="4" isPercentage disabled={plan.details.useGlobalSettings !== false} />
+                  <div className="grid gap-2">
+                    <Label htmlFor="targetUnit" className="text-xs text-muted-foreground">Income target period</Label>
+                    <select id="targetUnit" value={targetUnit} onChange={event => setTargetUnit(event.target.value as 'month' | 'year')}
+                      className="h-9 rounded-sm border border-white/20 bg-slate-900 px-2 text-sm">
+                      <option value="month">Monthly</option>
+                      <option value="year">Annual</option>
+                    </select>
+                  </div>
+                  <FormField label={`Desired ${targetUnit === 'month' ? 'Monthly' : 'Annual'} Income ($)`} name="desiredIncome"
+                    value={(plan.details.desiredIncome ?? 0) / (targetUnit === 'month' ? 12 : 1)} onChange={handleChange} />
+                  {!comparison && <>
+                    <FormField label="Current Age" name="currentAge" value={effectiveDetails.currentAge ?? 30} onChange={handleChange} disabled={usesSettings} />
+                    <FormField label="Retirement Age" name="retirementAge" value={effectiveDetails.retirementAge ?? 65} onChange={handleChange} disabled={usesSettings} />
+                  </>}
+                  <FormField label="Annual Withdrawal Rate (%)" name="withdrawalRate" value={effectiveDetails.withdrawalRate ?? 0.04} onChange={handleChange} isPercentage disabled={usesSettings} />
                 </>
               ) : (
                 <>
                   <FormField label="Target Amount ($)" name="targetAmount" value={plan.details.targetAmount ?? 0} onChange={handleChange} placeholder="50000" />
-                  <FormField label="Timeline (Years)" name="timelineYears" value={plan.details.timelineYears ?? 0} onChange={handleChange} placeholder="5" />
+                  {!comparison && <FormField label="Timeline (Years)" name="timelineYears" value={plan.details.timelineYears ?? 5} onChange={handleChange} /> }
                 </>
               )}
               
               <FormField label="Current Balance ($)" name="currentBalance" value={plan.details.currentBalance ?? 0} onChange={handleChange} placeholder="25000" />
-              <FormField label="Estimated Portfolio Return (%)" name="returnRate" value={effectiveDetails.returnRate ?? 0} onChange={handleChange} placeholder="8" isPercentage disabled={plan.details.useGlobalSettings !== false} />
-              <FormField label="Expected Tax Rate (%)" name="taxRate" value={effectiveDetails.taxRate ?? 0} onChange={handleChange} placeholder="40" isPercentage disabled={plan.details.useGlobalSettings !== false} />
+              <FormField label="Estimated Portfolio Return (%)" name="returnRate" value={effectiveDetails.returnRate ?? 0} onChange={handleChange} placeholder="8" isPercentage disabled={usesSettings} />
+              {plan.details.goalType === 'income_stream' && plan.details.taxType !== 'postTax' && (
+                <FormField label="Retirement Tax Rate (%)" name="taxRate" value={effectiveDetails.taxRate ?? 0} onChange={handleChange} isPercentage disabled={usesSettings} />
+              )}
+              <FormField label="Planned Savings per Month ($)" name="plannedMonthlySavings" value={plan.details.plannedMonthlySavings ?? ''} onChange={handleChange} placeholder="Optional" />
             </div>
             
-            {plan.details.goalType === 'income_stream' && (
-              <div className="mt-6 p-4 bg-slate-900/90 rounded-sm border border-white/10 text-xs text-muted-foreground leading-relaxed shadow-sm">
-                <h4 className="font-display uppercase tracking-widest text-xs text-deco-gold mb-1 flex items-center gap-1.5">
-                  💡 About the Safe Withdrawal Rate (SWR)
-                </h4>
-                <p className="mb-2">
-                  The SWR determines what percentage of your retirement portfolio is withdrawn annually to support your desired income.
-                </p>
-                <ul className="list-disc list-inside space-y-1 text-white/80">
-                  <li>
-                    <strong className="text-white">The 4% Rule:</strong> A 4% safe withdrawal rate is the industry standard (based on the Trinity Study) designed to prevent you from depleting your portfolio over a 30-year retirement.
-                  </li>
-                </ul>
-              </div>
-            )}
+          </fieldset>
           </CardContent>
           <CardFooter className="bg-slate-950/80 border-t border-white/10 py-4">
-            <div className="flex w-full items-center justify-between">
-              <Button 
-                onClick={updateChart} 
-                className={isDirty ? "bg-deco-gold hover:bg-deco-brass text-slate-950 font-display uppercase tracking-widest text-xs font-semibold" : "bg-slate-800 text-slate-300 font-display uppercase tracking-widest text-xs"}
-              >
-                {isDirty ? "Recalculate" : "Calculate"}
-              </Button>
-              <div className="text-sm font-display uppercase tracking-wider text-deco-gold font-semibold">
-                Required Annual Savings: ${Math.round(requiredSavings).toLocaleString()}
+            {comparison ? (
+              <RetirementComparisonActions saving={loading} canSave={!!user && !isDemoMode && !!whatIf && !whatIf.error}
+                reset={resetComparison} exit={exitComparison} save={handleSave} />
+            ) : (
+              <div className="flex w-full flex-wrap items-center gap-2">
+                <Button variant={calculatedPlan === basePlan ? "outline" : "default"} onClick={() => setCalculatedPlan(basePlan)}>{calculatedPlan ? 'Recalculate' : 'Calculate'}</Button>
+                <Button variant="outline" onClick={() => {
+                  setCalculatedPlan(basePlan);
+                  beginComparison(settings, plans);
+                }} disabled={loading}>Try a change</Button>
+                <Button onClick={handleSave} disabled={loading || isDemoMode}>
+                  {loading ? 'Saving…' : plan.id === 'new' ? 'Save Plan' : 'Update Plan'}
+                </Button>
               </div>
-              <Button onClick={handleSave} disabled={loading} className="bg-deco-gold hover:bg-deco-brass text-slate-950 font-display uppercase tracking-widest text-xs font-semibold">
-                {plan.id === 'new' ? 'Save Plan' : 'Update Plan'}
-              </Button>
-            </div>
+            )}
           </CardFooter>
         </Card>
       </div>
@@ -338,17 +350,52 @@ export default function SavingsPlanner({
         <Card className="bg-card/60 backdrop-blur-md border border-deco-gold/20 shadow-2xl rounded-sm">
           <CardHeader className="flex gap-3 border-b border-white/10">
             <CardTitle className="text-2xl font-display font-semibold uppercase tracking-widest text-deco-gold">
-              Savings Expectations
+              Savings Required
             </CardTitle>
-            <CardDescription className="text-muted-foreground font-light text-xs">
-              How much do you need to save to reach your income goals?
-            </CardDescription>
+            {starting && !starting.error && (
+              <CardDescription className="text-muted-foreground font-light text-xs">
+                {starting.endAge !== null ? `Retirement at age ${starting.endAge} in ${starting.years} ${starting.years === 1 ? 'year' : 'years'}` : `Target in ${starting.years} ${starting.years === 1 ? 'year' : 'years'}`} ({year + starting.years})
+              </CardDescription>
+            )}
           </CardHeader>
-          <CardContent className="bg-gray-50/50">
-            <SavingsChart chartData={chartData} />
+          <CardContent className="space-y-6 pt-6">
+            {starting?.error && <p role="alert" className="text-rose-400 text-sm">{starting.error}</p>}
+            {whatIf?.error && whatIf.error !== starting?.error && <p role="alert" className="text-rose-400 text-sm">{whatIf.error}</p>}
+            {starting && (!starting.error || (whatIf && !whatIf.error)) && (
+              <RetirementResults comparison={!!comparison} measures={measures} />
+            )}
+            {!!starting?.chartData.length && <SavingsChart chartData={starting.chartData} secondaryChartData={whatIf?.chartData} />}
           </CardContent>
         </Card>
       </div>
     </main>
   );
+}
+
+function savingsResult(plan: SavingsPlan, settings: GlobalSettings | null, plans: Plan[], year: number) {
+  const result = projectSavings(plan, settings, plans, year);
+  const details = plan.details;
+  const inherited = details.useGlobalSettings !== false ? settings : null;
+  const incomeGoal = details.goalType === 'income_stream';
+  const age = inherited?.currentAge ?? details.currentAge ?? 30;
+  const endAge = incomeGoal ? inherited?.retirementAge ?? details.retirementAge ?? 65 : null;
+  const years = endAge === null ? details.timelineYears ?? 5 : endAge - age;
+  const plannedMonthly = details.plannedMonthlySavings ?? null;
+  if (plannedMonthly !== null && (!Number.isFinite(plannedMonthly) || plannedMonthly < 0)) {
+    return { ...result, chartData: [], years, endAge, incomeGoal: null, grossIncome: null, balance: null, monthlySavings: null,
+      plannedMonthly: null, gap: null, error: 'Enter a nonnegative amount for planned monthly savings.' };
+  }
+  const monthlySavings = result.error ? null : result.requiredSavings / 12;
+  const incomeGoalMonthly = incomeGoal && !result.error ? (details.desiredIncome ?? 0) / 12 : null;
+  return {
+    ...result,
+    years,
+    endAge,
+    monthlySavings,
+    balance: result.error ? null : result.targetBalance,
+    plannedMonthly,
+    incomeGoal: incomeGoalMonthly,
+    grossIncome: incomeGoalMonthly === null ? null : incomeGoalMonthly / (1 - result.taxRate),
+    gap: monthlySavings === null || plannedMonthly === null ? null : Math.max(0, monthlySavings - plannedMonthly),
+  };
 }

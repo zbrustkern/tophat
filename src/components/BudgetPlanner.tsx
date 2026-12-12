@@ -1,7 +1,7 @@
 "use client"
 
-import { useState, useEffect } from "react";
-import { useRouter } from 'next/navigation';
+import { useState } from "react";
+import { usePlanDraft } from '@/hooks/usePlanDraft';
 import { useAuth } from '@/contexts/AuthContext';
 import { usePlans } from "@/contexts/PlansContext";
 import { useSettings } from "@/contexts/SettingsContext";
@@ -45,72 +45,42 @@ const defaultPlan: BudgetPlan = {
   planType: 'budget',
   lastUpdated: new Date(),
   details: {
-    useGlobalSettings: true,
-    lineItems: [
-      { id: generateId(), payorId: 'Joint', bill: 'Mortgage/Rent', company: '', category: 'House', monthlyAmount: 2000 },
-      { id: generateId(), payorId: 'Joint', bill: 'Groceries', company: '', category: 'Food', monthlyAmount: 800 },
-    ]
+    useGlobalSettings: false,
+    monthlyTakeHome: 0,
+    includeHousing: false,
+    lineItems: []
   }
 };
 
 export default function BudgetPlanner({ planId }: { planId?: string | null }) {
   const { user } = useAuth();
-  const { plans } = usePlans();
+  const { plans, isDemoMode } = usePlans();
   const { settings } = useSettings();
-  const router = useRouter();
   
-  const [plan, setPlan] = useState<BudgetPlan>(() => {
-    if (planId && planId !== 'new') {
+  const { plan, setPlan, isDraftDirty, completeSave, navigate } = usePlanDraft<BudgetPlan>(() => {
+    if (planId) {
       const existing = plans.find(p => p.id === planId);
-      if (existing) return existing as BudgetPlan;
-    } else if (!planId) {
-      const existing = plans.find(p => p.planType === 'budget');
-      if (existing) return existing as BudgetPlan;
+      if (existing?.planType === 'budget') return existing;
     }
     return defaultPlan;
-  });
+  }, planId);
 
-  const [hydratedPlanId, setHydratedPlanId] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (planId && planId !== hydratedPlanId && plans.length > 0) {
-      const existing = plans.find(p => p.id === planId);
-      if (existing && existing.planType === 'budget') {
-        setPlan(existing as BudgetPlan);
-        setHydratedPlanId(planId);
-      }
-    }
-  }, [planId, plans, hydratedPlanId]);
-
-  const { loading, savePlan } = usePlanManagement<BudgetPlan>();
+  const { loading, error, savePlan } = usePlanManagement<BudgetPlan>();
   const { calculateBudgetData } = useBudgetCalculations();
-  const [isDirty, setIsDirty] = useState(false);
   const [activePayorView, setActivePayorView] = useState<string>('All');
 
-  useEffect(() => {
-    if (plans.length > 0) {
-      const existing = plans.find(p => p.planType === 'budget');
-      if (existing && plan.id === 'new') {
-        setPlan(existing as BudgetPlan);
-      }
-    }
-  }, [plans, plan.id]);
-
   const handleNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setIsDirty(true);
     setPlan(prev => ({ ...prev, planName: e.target.value }));
   };
 
   const handleGlobalToggleChange = (checked: boolean) => {
-    setIsDirty(true);
     setPlan(prev => ({
       ...prev,
-      details: { ...prev.details, useGlobalSettings: checked }
+      details: { ...prev.details, useGlobalSettings: checked, monthlyTakeHome: prev.details.monthlyTakeHome ?? 0 }
     }));
   };
 
   const addLineItem = () => {
-    setIsDirty(true);
     setPlan(prev => ({
       ...prev,
       details: {
@@ -124,7 +94,6 @@ export default function BudgetPlanner({ planId }: { planId?: string | null }) {
   };
 
   const updateLineItem = (id: string, field: keyof BudgetLineItem, value: string | number) => {
-    setIsDirty(true);
     setPlan(prev => ({
       ...prev,
       details: {
@@ -137,7 +106,6 @@ export default function BudgetPlanner({ planId }: { planId?: string | null }) {
   };
 
   const removeLineItem = (id: string) => {
-    setIsDirty(true);
     setPlan(prev => ({
       ...prev,
       details: {
@@ -154,11 +122,7 @@ export default function BudgetPlanner({ planId }: { planId?: string | null }) {
     }
     try {
       const savedPlan = await savePlan(plan);
-      setPlan(savedPlan);
-      setIsDirty(false);
-      if (plan.id === 'new') {
-        router.push(`/budget?plan=${savedPlan.id}`);
-      }
+      completeSave(plan, savedPlan);
     } catch (error) {
       console.error("Error saving budget:", error);
     }
@@ -171,7 +135,8 @@ export default function BudgetPlanner({ planId }: { planId?: string | null }) {
   return (
     <div className="space-y-6">
       <PlanSelector planType="budget" currentPlanId={planId || null} basePath="/budget" />
-      <div className="flex flex-col lg:flex-row gap-6">
+      {error && <p role="alert" className="text-rose-400 text-sm">{error}</p>}
+      <div className="flex flex-col gap-6">
       {/* Waterfall Summary Graphic */}
       <div className="flex flex-col gap-3">
         <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-2 border-b border-white/10 pb-3">
@@ -210,6 +175,12 @@ export default function BudgetPlanner({ planId }: { planId?: string | null }) {
             <div className="text-sm font-bold font-mono text-rose-300">-${Math.round(data.waterfall.taxes / 12).toLocaleString()}</div>
           </div>
 
+          {/* Post-tax Savings */}
+          <div className="bg-slate-900/90 border border-sky-500/30 rounded-sm p-3 flex flex-col justify-center items-center text-center">
+            <div className="text-[10px] text-sky-400 font-display uppercase tracking-widest mb-1">Post-Tax Savings</div>
+            <div className="text-sm font-bold font-mono text-sky-300">-${Math.round(data.waterfall.postTaxSavings / 12).toLocaleString()}</div>
+          </div>
+
           {/* Take Home */}
           <div className="bg-slate-900/90 border border-emerald-500/30 rounded-sm p-3 flex flex-col justify-center items-center text-center">
             <div className="text-[10px] text-emerald-400 font-display uppercase tracking-widest mb-1">Take Home</div>
@@ -220,12 +191,6 @@ export default function BudgetPlanner({ planId }: { planId?: string | null }) {
           <div className="bg-slate-900/90 border border-amber-500/30 rounded-sm p-3 flex flex-col justify-center items-center text-center">
             <div className="text-[10px] text-amber-400 font-display uppercase tracking-widest mb-1">Core Budget</div>
             <div className="text-sm font-bold font-mono text-amber-300">-${Math.round(data.waterfall.annualCoreBudget / 12).toLocaleString()}</div>
-          </div>
-
-          {/* Post-tax Savings */}
-          <div className="bg-slate-900/90 border border-sky-500/30 rounded-sm p-3 flex flex-col justify-center items-center text-center">
-            <div className="text-[10px] text-sky-400 font-display uppercase tracking-widest mb-1">Post-Tax Savings</div>
-            <div className="text-sm font-bold font-mono text-sky-300">-${Math.round(data.waterfall.postTaxSavings / 12).toLocaleString()}</div>
           </div>
 
           {/* Net */}
@@ -256,7 +221,7 @@ export default function BudgetPlanner({ planId }: { planId?: string | null }) {
               <Button 
                 variant="outline" 
                 size="sm"
-                onClick={() => router.push('/wallet')}
+                onClick={() => navigate('/wallet')}
                 className="text-xs border-deco-gold/40 text-deco-gold hover:bg-deco-gold/10"
               >
                 Configure Wallet ↗
@@ -295,14 +260,28 @@ export default function BudgetPlanner({ planId }: { planId?: string | null }) {
           
           <div className="p-4 bg-slate-900/90 rounded-sm border border-deco-gold/30 flex items-center justify-between">
             <div>
-              <Label className="text-xs font-display uppercase tracking-widest text-deco-gold">Sync Global Incomes</Label>
-              <p className="text-xs text-muted-foreground">Pull your household income configurations from Global Settings to calculate cash flow.</p>
+              <Label className="text-xs font-display uppercase tracking-widest text-deco-gold">Use household income</Label>
+              <p className="text-xs text-muted-foreground">Use selected Income plans or the baseline income list in Settings.</p>
             </div>
             <Switch 
               checked={plan.details.useGlobalSettings !== false} 
               onCheckedChange={handleGlobalToggleChange} 
             />
           </div>
+
+          {plan.details.useGlobalSettings === false && (
+            <label className="block text-sm">Monthly take-home pay after payroll deductions ($)
+              <Input type="number" min="0" step="0.01" value={plan.details.monthlyTakeHome ?? ''}
+                placeholder="Using linked income until you enter an amount"
+                onChange={e => setPlan({ ...plan, details: { ...plan.details, monthlyTakeHome: Number(e.target.value) } })} />
+            </label>
+          )}
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={!!data.includeHousing}
+              onChange={e => setPlan({ ...plan, details: { ...plan.details, includeHousing: e.target.checked } })} />
+            Include the selected home’s mortgage, taxes, insurance and maintenance
+          </label>
+          {data.issues.map(issue => <p key={issue} className="text-amber-300 text-sm">{issue}</p>)}
 
           <div className="space-y-3 mt-4">
             {/* Header Row (Hidden on mobile) */}
@@ -443,11 +422,11 @@ export default function BudgetPlanner({ planId }: { planId?: string | null }) {
           </Button>
 
         </CardContent>
-        <CardFooter className="bg-slate-950/80 border-t border-white/10 py-4 justify-between">
+        <CardFooter className="bg-slate-950/80 border-t border-white/10 py-4 flex-wrap gap-2 justify-between">
           <span className="text-xs font-display uppercase tracking-widest text-muted-foreground">
-            {isDirty ? "Unsaved changes" : "All changes saved"}
+            {isDraftDirty ? "Unsaved changes" : "All changes saved"}
           </span>
-          <Button onClick={handleSave} disabled={loading || !isDirty} className="bg-deco-gold hover:bg-deco-brass text-slate-950 font-display uppercase tracking-widest text-xs font-semibold">
+          <Button onClick={handleSave} disabled={loading || isDemoMode || !isDraftDirty} className="bg-deco-gold hover:bg-deco-brass text-slate-950 font-display uppercase tracking-widest text-xs font-semibold">
             {loading ? "Saving..." : "Save Budget"}
           </Button>
         </CardFooter>

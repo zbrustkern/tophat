@@ -5,70 +5,71 @@ import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import { collection, query, orderBy, getDocs } from '@/lib/firebase/firestore';
 import { db } from '@/lib/firebase/firestore';
-import { useAuth } from '@/contexts/AuthContext';
-import { usePortfolioLogic } from '@/hooks/usePortfolioLogic';
-import { RebalancePlan } from '@/types/chart';
+import { useFinanceScope } from '@/contexts/FinanceScope';
+import { portfolioTotal } from '@/lib/portfolioValue';
+import type { RebalanceDetails } from '@/types/chart';
 
 interface HistoryTrackerProps {
   planId: string;
+  revision?: number;
 }
 
-export function HistoryTracker({ planId }: HistoryTrackerProps) {
-  const { user } = useAuth();
-  const { calculateRebalanceData } = usePortfolioLogic();
-  const [data, setData] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+interface HistoryPoint {
+  date: string;
+  'Actual Value': number;
+  'Target Value': number;
+}
+
+export function HistoryTracker({ planId, revision = 0 }: HistoryTrackerProps) {
+  const { scope, isCurrentScope } = useFinanceScope();
+  const canRead = scope.kind === 'account' && !!db && !!planId && planId !== 'new';
+  const [result, setResult] = useState<{
+    scope: typeof scope;
+    planId: string;
+    data: HistoryPoint[];
+    error: boolean;
+  } | null>(null);
+  const current = result?.scope === scope && result.planId === planId ? result : null;
 
   useEffect(() => {
+    if (scope.kind !== 'account' || !db || !canRead || !isCurrentScope()) return;
+    const database = db;
+    const uid = scope.uid;
+    let cancelled = false;
     async function fetchHistory() {
-      if (!user || !planId || planId === 'new') {
-        setLoading(false);
-        return;
-      }
-      
       try {
-        if (!db) {
-          setLoading(false);
-          return;
-        }
-        const historyRef = collection(db, `users/${user.uid}/plans/${planId}/history`);
+        const historyRef = collection(database, 'users', uid, 'plans', planId, 'history');
         const q = query(historyRef, orderBy('timestamp', 'asc'));
         const snapshot = await getDocs(q);
-        
-        const chartData = snapshot.docs.map(doc => {
-          const docData = doc.data();
-          const details = docData.details;
-          
-          // Create a mock plan to feed into our engine
-          const mockPlan: RebalancePlan = {
-            id: planId,
-            planName: 'History Snapshot',
-            planType: 'rebalance',
-            lastUpdated: new Date(),
-            details: details
-          };
-          
-          const results = calculateRebalanceData(mockPlan);
-          
-          return {
+        if (cancelled || !isCurrentScope()) return;
+        const data = snapshot.docs.flatMap(doc => {
+          const details = doc.data().details as RebalanceDetails | undefined;
+          if (!details || Object.keys(details).length === 0) return [];
+          const value = portfolioTotal(details);
+          if (!Number.isFinite(value)) return [];
+          return [{
             date: doc.id,
-            "Actual Value": results.computedCash + results.computedEquity,
-            "Target Value": results.targetValue,
-          };
+            'Actual Value': value,
+            'Target Value': value,
+          }];
         });
-        
-        setData(chartData);
-      } catch (e) {
-        console.error("Failed to fetch history:", e);
-      } finally {
-        setLoading(false);
+        setResult({ scope, planId, data, error: false });
+      } catch (error) {
+        if (cancelled || !isCurrentScope()) return;
+        console.error('Failed to fetch history:', error);
+        setResult({ scope, planId, data: [], error: true });
       }
     }
-    
-    fetchHistory();
-  }, [user, planId, calculateRebalanceData]);
 
-  if (loading) {
+    void fetchHistory();
+    return () => {
+      cancelled = true;
+    };
+  }, [scope, planId, revision, canRead, isCurrentScope]);
+
+  if (scope.kind === 'demo') return null;
+
+  if (canRead && !current) {
     return (
       <Card className="bg-card/60 backdrop-blur-md border border-deco-gold/20 p-6 animate-pulse">
         <div className="h-6 w-48 bg-slate-800 rounded mb-4"></div>
@@ -77,12 +78,13 @@ export function HistoryTracker({ planId }: HistoryTrackerProps) {
     );
   }
 
+  const data = current?.data ?? [];
   if (data.length < 2) {
     return (
       <Card className="bg-card/60 backdrop-blur-md border border-deco-gold/20 p-6">
         <h3 className="text-xs font-display uppercase tracking-widest text-deco-gold mb-1">Portfolio History & Performance Tracking</h3>
         <p className="text-xs text-muted-foreground">
-          Take daily snapshots or click <strong>Backfill History</strong> above to automatically generate a rich historical chart of your portfolio&apos;s growth.
+          {current?.error ? 'Could not load your portfolio history.' : 'Save at least two snapshots to see portfolio history.'}
         </p>
       </Card>
     );

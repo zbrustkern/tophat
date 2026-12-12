@@ -1,10 +1,12 @@
-'use client'
+'use client';
 
-import React, { createContext, useState, useEffect, useContext } from 'react';
-import { useAuth } from './AuthContext';
+import { createContext, useState, useEffect, useContext, useCallback, type ReactNode } from 'react';
+import { useDemoMode } from './DemoModeContext';
+import { useFinanceScope } from './FinanceScope';
 import { db } from '@/lib/firebase/clientApp';
-import { collection, query, where, onSnapshot } from 'firebase/firestore';
-import { Plan } from '@/types/chart';
+import { collection, onSnapshot } from 'firebase/firestore';
+import { readPlanDocument } from '@/lib/firebase/planStorage';
+import type { Plan } from '@/types/chart';
 import { DEMO_PLANS } from '@/lib/demoEngine';
 
 interface PlansContextType {
@@ -14,122 +16,122 @@ interface PlansContextType {
   isDemoMode: boolean;
   toggleDemoMode: (enabled?: boolean) => void;
   refreshPlans: () => Promise<void>;
+  acceptSavedPlan: (plan: Plan) => void;
+  acceptDeletedPlan: (planId: string) => void;
+}
+
+type Scope = ReturnType<typeof useFinanceScope>['scope'];
+
+interface AccountPlans {
+  scope: Scope;
+  plans: Plan[];
+  pending: Plan[];
+  error: string | null;
 }
 
 const PlansContext = createContext<PlansContextType | undefined>(undefined);
+const EMPTY_PLANS: Plan[] = [];
 
-export const PlansProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user, loading: authLoading } = useAuth();
-  const [plans, setPlans] = useState<Plan[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [isDemoMode, setIsDemoMode] = useState<boolean>(() => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('tophat_demo_mode') === 'true';
-    }
-    return false;
-  });
+function refreshPlans() {
+  // The active account is kept up to date by its listener.
+  return Promise.resolve();
+}
 
-  const toggleDemoMode = (enabled?: boolean) => {
-    setIsDemoMode(prev => {
-      const next = enabled !== undefined ? enabled : !prev;
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('tophat_demo_mode', String(next));
-      }
-      return next;
-    });
-  };
+export function PlansProvider({ children }: { children: ReactNode }) {
+  const { isDemoMode, toggleDemoMode } = useDemoMode();
+  const { scope, isCurrentScope } = useFinanceScope();
+  const [account, setAccount] = useState<AccountPlans | null>(null);
+  const current = account?.scope === scope ? account : null;
 
   useEffect(() => {
-    if (isDemoMode) {
-      setPlans(DEMO_PLANS);
-      setLoading(false);
-      setError(null);
-      return;
-    }
+    if (scope.kind !== 'account' || !db || !isCurrentScope()) return;
+    const database = db;
+    let revision = 0;
+    let cancelled = false;
 
-    if (authLoading) {
-      setLoading(true);
-      return;
-    }
+    const reportError = (error: unknown) => {
+      console.error('Error loading plans:', error);
+      setAccount(previous => ({
+        ...(previous?.scope === scope ? previous : { scope, plans: [], pending: [] }),
+        error: 'Failed to load plans from database.',
+      }));
+    };
 
-    if (!user || !db) {
-      setPlans([]);
-      setLoading(false);
-      setError(null);
-      return;
-    }
-
-    setLoading(true);
-    
-    const q = collection(db, 'users', user.uid, 'plans');
-    
-    const unsubscribe = onSnapshot(q, async (snapshot) => {
-      const fetchedPlansPromises = snapshot.docs.map(async docSnapshot => {
-        const data = docSnapshot.data();
-        // Handle timestamps appropriately
-        let lastUpdated = new Date();
-        if (data.lastUpdated) {
-          if (typeof data.lastUpdated.toDate === 'function') {
-            lastUpdated = data.lastUpdated.toDate();
-          } else if (typeof data.lastUpdated === 'string' || typeof data.lastUpdated === 'number') {
-            lastUpdated = new Date(data.lastUpdated);
-          }
-        }
-
-        let details = data.details || data.formData;
-        
-        // Lazy Migration for old Python backend schema
-        if ((!details || Object.keys(details).length === 0) && data.planType) {
-          try {
-            const { getDoc, doc, setDoc } = await import('firebase/firestore');
-            const detailsDoc = await getDoc(doc(db!, 'users', user.uid, 'plans', docSnapshot.id, 'details', 'main'));
-            if (detailsDoc.exists()) {
-              details = detailsDoc.data();
-              // Save it to the main document so we don't need to migrate it again
-              await setDoc(doc(db!, 'users', user.uid, 'plans', docSnapshot.id), { details }, { merge: true });
-            }
-          } catch (e) {
-            console.error("Failed to migrate plan details for", docSnapshot.id, e);
-          }
-        }
-
-        return {
-          id: docSnapshot.id,
-          planName: data.planName || 'Untitled Plan',
-          planType: data.planType,
-          lastUpdated,
-          details: details || {}
-        } as Plan;
-      });
-      
-      const fetchedPlans = await Promise.all(fetchedPlansPromises);
-      setPlans(fetchedPlans);
-      setLoading(false);
-      setError(null);
-    }, (err) => {
-      console.error("Error subscribing to plans:", err);
-      setError("Failed to load plans from database.");
-      setLoading(false);
+    const plansRef = collection(database, 'users', scope.uid, 'plans');
+    const unsubscribe = onSnapshot(plansRef, async snapshot => {
+      const request = ++revision;
+      if (cancelled || !isCurrentScope()) return;
+      try {
+        const plans = await Promise.all(snapshot.docs.map(plan => (
+          readPlanDocument(database, scope.uid, plan.id, plan.data())
+        )));
+        if (cancelled || request !== revision || !isCurrentScope()) return;
+        setAccount(previous => {
+          const pending = previous?.scope === scope
+            ? previous.pending.filter(saved => !plans.some(plan => (
+              plan.id === saved.id && plan.lastUpdated >= saved.lastUpdated
+            ))) : [];
+          return { scope, plans, pending, error: null };
+        });
+      } catch (error) {
+        if (!cancelled && request === revision && isCurrentScope()) reportError(error);
+      }
+    }, error => {
+      revision++;
+      if (!cancelled && isCurrentScope()) reportError(error);
     });
 
-    return () => unsubscribe();
-  }, [user, isDemoMode, authLoading]);
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [scope, isCurrentScope]);
 
-  // Dummy refresh function since onSnapshot is real-time
-  const refreshPlans = async () => {};
+  const acceptSavedPlan = useCallback((saved: Plan) => {
+    if (scope.kind !== 'account' || !isCurrentScope()) return;
+    setAccount(previous => {
+      const current = previous?.scope === scope ? previous : { scope, plans: [], pending: [], error: null };
+      const confirmed = current.plans.find(plan => plan.id === saved.id);
+      if (confirmed && confirmed.lastUpdated >= saved.lastUpdated) return current;
+      return { ...current, pending: [...current.pending.filter(plan => plan.id !== saved.id), saved] };
+    });
+  }, [scope, isCurrentScope]);
+
+  const acceptDeletedPlan = useCallback((id: string) => {
+    if (scope.kind !== 'account' || !isCurrentScope()) return;
+    setAccount(current => current?.scope === scope ? {
+      ...current,
+      plans: current.plans.filter(plan => plan.id !== id),
+      pending: current.pending.filter(plan => plan.id !== id),
+    } : current);
+  }, [scope, isCurrentScope]);
+
+  let plans = scope.kind === 'demo' ? DEMO_PLANS : current?.plans ?? EMPTY_PLANS;
+  if (current?.pending.length) {
+    plans = [
+      ...plans.filter(plan => !current.pending.some(saved => saved.id === plan.id)),
+      ...current.pending,
+    ];
+  }
 
   return (
-    <PlansContext.Provider value={{ plans, loading, error, isDemoMode, toggleDemoMode, refreshPlans }}>
+    <PlansContext.Provider value={{
+      plans,
+      loading: scope.kind === 'loading' || (scope.kind === 'account' && !!db && !current),
+      error: current?.error ?? null,
+      isDemoMode,
+      toggleDemoMode,
+      refreshPlans,
+      acceptSavedPlan,
+      acceptDeletedPlan,
+    }}>
       {children}
     </PlansContext.Provider>
   );
-};
+}
 
-export const usePlans = () => {
+export function usePlans() {
   const context = useContext(PlansContext);
-  if (context === undefined) {
-    throw new Error('usePlans must be used within a PlansProvider');
-  }
+  if (!context) throw new Error('usePlans must be used within a PlansProvider');
   return context;
-};
+}

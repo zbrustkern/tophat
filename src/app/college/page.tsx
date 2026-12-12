@@ -1,22 +1,20 @@
-"use client"
+"use client";
 
 import { Suspense } from 'react';
-import { useSearchParams } from 'next/navigation';
 import CollegePlanner from '@/components/CollegePlanner';
-
-import { usePlanNavigation } from '@/hooks/usePlanNavigation';
+import { PlannerRoute } from '@/components/PlannerRoute';
 
 function CollegeContent() {
-  const { planId, isReady } = usePlanNavigation('college', '/college');
-  
-  if (!isReady) return <div>Loading...</div>;
-  
-  return <CollegePlanner planId={planId} />;
+  return (
+    <PlannerRoute planType="college">
+      {(planId, editorKey) => <CollegePlanner key={editorKey} planId={planId} />}
+    </PlannerRoute>
+  );
 }
 
 export default function CollegePage() {
   return (
-    <Suspense fallback={<div>Loading...</div>}>
+    <Suspense fallback={<div role="status">Loading plans…</div>}>
       <CollegeContent />
     </Suspense>
   );

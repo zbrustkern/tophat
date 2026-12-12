@@ -1,7 +1,7 @@
 "use client"
 
 import React, { useState } from 'react';
-import { useWizard } from './WizardProvider';
+import { useWizard, type WizardGoal } from './WizardProvider';
 import { Button } from '@/components/ui/button';
 import { ArrowLeft, ArrowRight, Plus, Trash2, Sparkles } from 'lucide-react';
 import { Label } from '@/components/ui/label';
@@ -13,22 +13,26 @@ export default function Step6Goals() {
   const { state, addGoal, removeGoal, nextStep, prevStep, updateState } = useWizard();
   
   const [name, setName] = useState('');
-  const [type, setType] = useState<'college' | 'house' | 'income_stream'>('house');
+  const [type, setType] = useState<WizardGoal['type']>('house');
+  const [links, setLinks] = useState<string[]>([]);
   const [target, setTarget] = useState('');
   const [timeline, setTimeline] = useState('');
+  const [childAge, setChildAge] = useState('0');
 
   const handleAdd = () => {
     if (!name || !target) return;
     addGoal({
       name,
       type,
-      targetAmount: parseInt(target),
-      timelineYears: parseInt(timeline) || 10,
-      linkedAssetIds: []
+      targetAmount: Number(target),
+      timelineYears: timeline === '' ? 10 : Number(timeline),
+      ...(type === 'college' ? { childAge: Number(childAge) } : {}),
+      linkedAssetIds: links.filter(id => state.assets.some(a => a.id === id))
     });
     setName('');
     setTarget('');
     setTimeline('');
+    setLinks([]);
   };
 
   return (
@@ -43,7 +47,7 @@ export default function Step6Goals() {
           onClick={() => updateState({ currentStep: 7 })}
           className="text-xs text-deco-gold hover:text-deco-brass uppercase font-display tracking-wider"
         >
-          Skip to Dashboard →
+          Review plans →
         </Button>
       </div>
 
@@ -78,6 +82,17 @@ export default function Step6Goals() {
             ))}
           </div>
 
+          {type === 'college' && <div className="max-w-xs space-y-1">
+            <Label htmlFor="goalChildAge">Child’s current age</Label>
+            <Input id="goalChildAge" type="number" min="0" value={childAge} onChange={e => setChildAge(e.target.value)} />
+          </div>}
+          {!!state.assets.length && <fieldset className="space-y-1 text-sm">
+            <legend className="mb-1 font-semibold">Accounts funding the next goal</legend>
+            {state.assets.map(asset => <label key={asset.id} className="flex items-center gap-2">
+              <input type="checkbox" checked={links.includes(asset.id)} onChange={e => setLinks(e.target.checked
+                ? [...links, asset.id] : links.filter(id => id !== asset.id))} />{asset.name}</label>)}
+          </fieldset>}
+
           <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end p-4 rounded-sm bg-slate-900 border border-white/10">
             <div className="md:col-span-3 space-y-2">
               <Label className="text-xs uppercase font-display tracking-widest text-muted-foreground">Goal Name</Label>
@@ -91,21 +106,21 @@ export default function Step6Goals() {
             
             <div className="md:col-span-3 space-y-2">
               <Label className="text-xs uppercase font-display tracking-widest text-muted-foreground">Type</Label>
-              <Select value={type} onValueChange={(val: any) => setType(val)}>
+              <Select value={type} onValueChange={val => setType(val as WizardGoal['type'])}>
                 <SelectTrigger className="bg-slate-950 border-white/20 text-white focus:border-deco-gold">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent className="bg-slate-900 border-white/20 text-white">
                   <SelectItem value="house">House Purchase</SelectItem>
                   <SelectItem value="college">College Fund</SelectItem>
-                  <SelectItem value="income_stream">Target Savings</SelectItem>
-                  <SelectItem value="retirement_income">Retirement Income / FI</SelectItem>
+                  <SelectItem value="target_amount">Target Savings</SelectItem>
+                  <SelectItem value="income_stream">Retirement Income / FI</SelectItem>
                 </SelectContent>
               </Select>
             </div>
 
             <div className="md:col-span-2 space-y-2">
-              <Label className="text-xs uppercase font-display tracking-widest text-muted-foreground">Target Amt</Label>
+              <Label className="text-xs uppercase font-display tracking-widest text-muted-foreground">{type === 'income_stream' ? 'Annual retirement income ($)' : type === 'college' ? 'Enrollment target ($)' : 'Savings target ($)'}</Label>
               <div className="relative">
                 <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground">$</span>
                 <Input 
@@ -124,7 +139,7 @@ export default function Step6Goals() {
                 value={timeline} 
                 onChange={e => setTimeline(e.target.value)}
                 className="bg-slate-950 border-white/20 text-white placeholder:text-slate-500 font-sans focus:border-deco-gold"
-                placeholder="5"
+                placeholder="10"
               />
             </div>
 
@@ -147,13 +162,13 @@ export default function Step6Goals() {
               onClick={() => updateState({ currentStep: 7 })}
               className="border-white/20 hover:border-deco-gold/50 text-muted-foreground hover:text-white font-display uppercase tracking-wider text-xs"
             >
-              Skip to Dashboard
+              Review plans
             </Button>
             <Button 
               onClick={nextStep} 
               className="bg-deco-gold hover:bg-deco-brass text-slate-950 rounded-sm font-display uppercase tracking-widest text-xs font-semibold px-8 py-6 shadow-lg shadow-deco-gold/20"
             >
-              Review & Generate <ArrowRight className="ml-2 h-4 w-4" />
+              Review plans <ArrowRight className="ml-2 h-4 w-4" />
             </Button>
           </div>
         </div>

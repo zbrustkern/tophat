@@ -1,11 +1,11 @@
-import { useState, useEffect } from "react";
-import { useRouter } from 'next/navigation';
+import { useState } from "react";
+import { useRetirementComparison } from '@/hooks/useRetirementComparison';
+import { RetirementComparisonActions, RetirementResults, type RetirementMeasure } from '@/components/RetirementResults';
 import { useAuth } from '@/contexts/AuthContext';
 import { usePlans } from "@/contexts/PlansContext";
 import { useSettings } from "@/contexts/SettingsContext";
-import { IncomePlan } from '@/types/chart';
-import { IncomeChartData } from '@/types/chart';
-import { useIncomeCalculations } from '@/hooks/usePlanCalculations';
+import type { GlobalSettings, IncomePlan } from '@/types/chart';
+import { projectIncome, retirementIncome } from '@/lib/calculations/retirement';
 import { usePlanManagement } from '@/hooks/usePlanManagement';
 import { IncomeChart } from "@/components/IncomeChart";
 import { Button } from "@/components/ui/button";
@@ -53,12 +53,10 @@ export default function IncomePlanner({
   initialBalance?: number;
   initialReturnRate?: number;
 }) {
-  const [isDirty, setIsDirty] = useState(false)
   const { user } = useAuth();
-  const { plans } = usePlans();
+  const { plans, isDemoMode } = usePlans();
   const { settings } = useSettings();
-  const router = useRouter();
-  const [plan, setPlan] = useState<IncomePlan>(() => {
+  const { plan, editPlan: setPlan, basePlan, comparison, beginComparison, resetComparison, exitComparison, saveVariant, completeSave } = useRetirementComparison<IncomePlan>(() => {
     if (planId) {
       const existing = plans.find(p => p.id === planId);
       if (existing && existing.planType === 'income') return existing as IncomePlan;
@@ -70,48 +68,56 @@ export default function IncomePlanner({
           ...defaultPlan.details,
           balance: initialBalance ?? defaultPlan.details.balance,
           returnRate: initialReturnRate ?? defaultPlan.details.returnRate,
+          useGlobalSettings: initialReturnRate === undefined,
         }
       }
     }
     return defaultPlan;
-  });
-  const [chartData, setChartData] = useState<IncomeChartData[]>([]);
-  const { calculateIncomeData } = useIncomeCalculations();
+  }, planId);
   const { loading, error, savePlan } = usePlanManagement<IncomePlan>();
-  const [hydratedPlanId, setHydratedPlanId] = useState<string | null>(null);
-  
-  // Scenario Analysis State
-  const [comparisonPlanId, setComparisonPlanId] = useState<string>('none');
-  const [comparisonChartData, setComparisonChartData] = useState<IncomeChartData[]>([]);
-
-  useEffect(() => {
-    if (planId && planId !== hydratedPlanId && plans.length > 0) {
-      const existing = plans.find(p => p.id === planId);
-      if (existing && existing.planType === 'income') {
-        setPlan(existing as IncomePlan);
-        setChartData(calculateIncomeData(existing as IncomePlan));
-        setHydratedPlanId(planId);
-      }
-    }
-  }, [planId, plans, calculateIncomeData, hydratedPlanId]);
-
+  const [calculatedPlan, setCalculatedPlan] = useState<IncomePlan | null>(planId ? basePlan : null);
+  const [comparisonPlanId, setComparisonPlanId] = useState('none');
+  const inheritedSettings = comparison ? comparison.settings : settings;
+  const usesSettings = plan.details.useGlobalSettings !== false && inheritedSettings !== null;
   const effectiveDetails = {
     ...plan.details,
-    ...(plan.details.useGlobalSettings !== false && settings ? {
-      taxRate: settings.taxRate,
-      returnRate: settings.returnRate,
-      withdrawalRate: settings.withdrawalRate,
-    } : {})
+    ...(usesSettings ? {
+      taxRate: inheritedSettings.taxRate,
+      returnRate: inheritedSettings.returnRate,
+      withdrawalRate: inheritedSettings.withdrawalRate,
+    } : {}),
   };
+  const currentAge = (usesSettings ? inheritedSettings.currentAge : undefined) ?? plan.details.currentAge ?? 30;
+  const years = plan.details.timelineYears ?? (usesSettings ? inheritedSettings.retirementAge - currentAge : 25);
+  const resultPlan = comparison?.starting ?? calculatedPlan;
+  const year = comparison?.year ?? new Date().getFullYear();
+  const starting = resultPlan ? incomeResult(resultPlan, inheritedSettings, year) : null;
+  const savedComparison = !comparison && starting && !starting.error
+    ? plans.find((saved): saved is IncomePlan => saved.planType === 'income' && saved.id === comparisonPlanId)
+    : undefined;
+  const whatIf = comparison
+    ? incomeResult(comparison.whatIf, inheritedSettings, year)
+    : savedComparison && starting ? incomeResult(savedComparison, settings, year, starting.years) : null;
+  const measures: RetirementMeasure[] = starting ? [
+    { label: 'Initial gross retirement income / month', starting: starting.grossMonthly, whatIf: whatIf?.grossMonthly },
+    { label: 'Retirement balance', starting: starting.balance, whatIf: whatIf?.balance },
+    { label: 'Employee savings / month', starting: starting.monthlySavings, whatIf: whatIf?.monthlySavings },
+    { label: 'Take-home pay / month', starting: starting.takeHomeMonthly, whatIf: whatIf?.takeHomeMonthly },
+  ] : [];
+  if (starting && (starting.netMonthly !== null || (whatIf && whatIf.netMonthly !== null))) {
+    measures.splice(1, 0, { label: 'Initial after-tax retirement income / month', starting: starting.netMonthly, whatIf: whatIf?.netMonthly });
+  }
+  if (starting && whatIf) {
+    measures.push({ label: 'Employee savings rate', starting: starting.savingsRate, whatIf: whatIf?.savingsRate, percent: true });
+  }
 
   const handleChange = (evt: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
-    setIsDirty(true)
     const { name, value } = evt.target;
-    let newValue: string | number = value;
+    let newValue: string | number | undefined = value;
 
     // Handle percentage fields
-    if (["raiseRate", "saveRate", "taxRate", "returnRate", "escalationRate", "employerMatchLimit", "employerMatchRate"].includes(name)) {
-      newValue = parseFloat(value) / 100; // Convert from percentage to decimal
+    if (["raiseRate", "saveRate", "taxRate", "returnRate", "escalationRate", "employerMatchLimit", "employerMatchRate", "withdrawalRate", "retirementTaxRate"].includes(name)) {
+      newValue = name === 'retirementTaxRate' && value === '' ? undefined : parseFloat(value) / 100;
     } else if (name !== "planName" && name !== "saveMode") {
       newValue = Number(value);
     }
@@ -126,7 +132,6 @@ export default function IncomePlanner({
   };
 
   const handleToggleChange = (checked: boolean) => {
-    setIsDirty(true);
     setPlan(prev => ({
       ...prev,
       details: { ...prev.details, autoEscalateSavings: checked }
@@ -134,7 +139,6 @@ export default function IncomePlanner({
   };
 
   const handleGlobalToggleChange = (checked: boolean) => {
-    setIsDirty(true);
     setPlan(prev => ({
       ...prev,
       details: { ...prev.details, useGlobalSettings: checked }
@@ -142,7 +146,6 @@ export default function IncomePlanner({
   };
 
   const handleDisasterChange = (field: string, value: any) => {
-    setIsDirty(true);
     setPlan(prev => ({
       ...prev,
       details: {
@@ -151,50 +154,11 @@ export default function IncomePlanner({
           ...prev.details.disasterConfig,
           active: prev.details.disasterConfig?.active || false,
           type: prev.details.disasterConfig?.type || 'recession',
-          startYear: prev.details.disasterConfig?.startYear || 'random',
+          startYear: prev.details.disasterConfig?.startYear ?? 'random',
           [field]: value
         }
       }
     }));
-  };
-
-  const updateChart = () => {
-    setIsDirty(false)
-    const data = calculateIncomeData({ ...plan, details: effectiveDetails });
-    setChartData(data);
-    
-    // Scenario Analysis logic
-    if (comparisonPlanId !== 'none') {
-      const compPlan = plans.find(p => p.id === comparisonPlanId);
-      if (compPlan && compPlan.planType === 'income') {
-        // If the comparison plan uses global settings, compute its effective details too
-        const compEffectiveDetails = {
-          ...(compPlan as IncomePlan).details,
-          ...((compPlan as IncomePlan).details.useGlobalSettings !== false && settings ? {
-            taxRate: settings.taxRate,
-            returnRate: settings.returnRate,
-            withdrawalRate: settings.withdrawalRate,
-          } : {})
-        };
-        const compData = calculateIncomeData({ ...(compPlan as IncomePlan), details: compEffectiveDetails });
-        setComparisonChartData(compData);
-      }
-    } else {
-      setComparisonChartData([]);
-    }
-  };
-
-  // Helper for Delta Board
-  const getDelta = (yearIndex: number) => {
-    if (chartData.length > yearIndex && comparisonChartData.length > yearIndex) {
-      const primary = chartData[yearIndex];
-      const secondary = comparisonChartData[yearIndex];
-      return {
-        balanceDiff: primary.balance - secondary.balance,
-        incomeDiff: primary.conservativeIncome - secondary.conservativeIncome
-      };
-    }
-    return null;
   };
 
   const handleSave = async () => {
@@ -204,22 +168,21 @@ export default function IncomePlanner({
     }
 
     try {
-      const savedPlan = await savePlan(plan);
-      setPlan(savedPlan);
-      if (plan.id === 'new') {
-        router.push(`/income?plan=${savedPlan.id}`);
+      if (comparison) {
+        await saveVariant(savePlan);
+      } else {
+        const savedPlan = await savePlan(basePlan);
+        completeSave(basePlan, savedPlan);
       }
     } catch (error) {
       console.error("Error saving plan:", error);
     }
   };
 
-  if (loading) return <div>Loading...</div>;
-  if (error) return <div>Error: {error}</div>;
-
   return (
     <main className="flex flex-col space-y-6">
       <PlanSelector planType="income" currentPlanId={planId || null} basePath="/income" />
+      {error && <p role="alert" className="text-rose-400 text-sm">{error}</p>}
       <div className="m-1">
         <Card className="bg-card/60 backdrop-blur-md border border-deco-gold/20 shadow-2xl rounded-sm">
           <CardHeader className="space-y-1 pb-4 border-b border-white/10">
@@ -227,10 +190,11 @@ export default function IncomePlanner({
               Income Planner
             </CardTitle>
             <CardDescription className="text-muted-foreground font-light text-sm">
-              How are you preparing currently?
+              If I keep saving this way, what could I have in retirement?
             </CardDescription>
           </CardHeader>
-          <CardContent className="pt-6 space-y-6">
+          <CardContent>
+          <fieldset disabled={loading} className="pt-6 space-y-6">
             <PlanNameField value={plan.planName} onChange={handleChange} />
             
             <div className="mb-6 p-4 bg-slate-900/80 rounded-sm border border-deco-gold/30 shadow-sm flex items-center justify-between">
@@ -239,6 +203,8 @@ export default function IncomePlanner({
                 <p className="text-xs text-muted-foreground mt-0.5">Sync Tax Rate, Return Rate, and Withdrawal Rate with your global defaults.</p>
               </div>
               <Switch 
+                aria-label="Use Global Settings"
+                disabled={!!comparison}
                 checked={plan.details.useGlobalSettings !== false} 
                 onCheckedChange={handleGlobalToggleChange} 
               />
@@ -246,22 +212,21 @@ export default function IncomePlanner({
 
             <div className="grid md:grid-cols-3 gap-4">
               <div className="grid w-full max-w-sm items-center gap-1.5">
-                <Label htmlFor="payorId" className="text-sm font-medium text-gray-700">Who earns this?</Label>
+                <Label htmlFor="payorId" className="text-sm font-medium text-slate-200">Who earns this?</Label>
                 <select
                   id="payorId"
                   name="payorId"
                   value={plan.details.payorId || 'Joint'}
                   onChange={(e) => {
-                    setIsDirty(true);
-                    setPlan(prev => ({
+                                    setPlan(prev => ({
                       ...prev,
                       details: { ...prev.details, payorId: e.target.value }
                     }));
                   }}
-                  className="flex h-10 w-full rounded-md border border-input bg-white px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 border-gray-200"
+                  className="flex h-10 w-full rounded-md border border-input bg-slate-900 text-white px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 border-white/20"
                 >
                   <option value="Joint">Joint / All</option>
-                  {settings?.payors?.map(p => (
+                  {inheritedSettings?.payors?.map(p => (
                     <option key={p} value={p}>{p}</option>
                   ))}
                 </select>
@@ -287,7 +252,7 @@ export default function IncomePlanner({
                 onChange={handleChange}
                 placeholder="8"
                 isPercentage
-                disabled={plan.details.useGlobalSettings !== false}
+                disabled={usesSettings}
               />
               <FormField
                 label="Safe Withdrawal Rate (%)"
@@ -296,8 +261,13 @@ export default function IncomePlanner({
                 onChange={handleChange}
                 placeholder="4"
                 isPercentage
-                disabled={plan.details.useGlobalSettings !== false}
+                disabled={usesSettings}
               />
+              {!comparison && <>
+                <FormField label="Current Age" name="currentAge" value={currentAge} onChange={handleChange} disabled={usesSettings} />
+                <FormField label="Years Until Retirement" name="timelineYears" value={years} onChange={handleChange} />
+              </>}
+              <FormField label="Expected Retirement Tax (%)" name="retirementTaxRate" value={plan.details.retirementTaxRate ?? ''} onChange={handleChange} isPercentage placeholder="Optional" />
               <FormField
                 label="Estimated Annual Raise (%)"
                 name="raiseRate"
@@ -307,13 +277,13 @@ export default function IncomePlanner({
                 isPercentage
               />
               <div className="grid w-full max-w-sm items-center gap-1.5">
-                <Label htmlFor="saveMode" className="text-sm font-medium text-gray-700">Savings Type</Label>
+                <Label htmlFor="saveMode" className="text-sm font-medium text-slate-200">Savings Type</Label>
                 <select
                   id="saveMode"
                   name="saveMode"
                   value={plan.details.saveMode ?? 'rate'}
                   onChange={handleChange}
-                  className="flex h-10 w-full rounded-md border border-input bg-white px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 border-gray-200"
+                  className="flex h-10 w-full rounded-md border border-input bg-slate-900 text-white px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 border-white/20"
                 >
                   <option value="rate">Percentage of Income</option>
                   <option value="fixed">Fixed Dollar Amount</option>
@@ -338,13 +308,13 @@ export default function IncomePlanner({
                 />
               )}
               <FormField
-                label="Blended Total Tax Rate (%)"
+                label="Payroll Tax Rate (%)"
                 name="taxRate"
                 value={effectiveDetails.taxRate}
                 onChange={handleChange}
                 placeholder="40"
                 isPercentage
-                disabled={plan.details.useGlobalSettings !== false}
+                disabled={usesSettings}
               />
               <FormField
                 label="Employer Match up to (%)"
@@ -364,15 +334,15 @@ export default function IncomePlanner({
               />
             </div>
             
-            <div className="mt-8 p-4 bg-white rounded-lg border border-gray-100 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="mt-8 p-4 bg-slate-900 rounded-sm border border-white/20 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1">
-                <Label className="text-base font-semibold text-gray-800">Auto-Escalate Savings (&quot;Save Your Raise&quot;)</Label>
-                <p className="text-sm text-gray-500">Automatically increase your savings rate every year as your income grows.</p>
+                <Label className="text-base font-semibold text-white">Auto-Escalate Savings (&quot;Save Your Raise&quot;)</Label>
+                <p className="text-sm text-slate-300">Automatically increase your savings rate every year as your income grows.</p>
               </div>
-              <div className="flex items-center gap-6">
+              <div className="flex flex-wrap items-center gap-4">
                 {(plan.details.autoEscalateSavings ?? true) && (
                   <div className="flex items-center gap-2">
-                    <Label htmlFor="escalationRate" className="text-sm font-medium text-gray-700">Increase by</Label>
+                    <Label htmlFor="escalationRate" className="text-sm font-medium text-slate-200">Increase by</Label>
                     <div className="relative w-24">
                       <input
                         id="escalationRate"
@@ -383,11 +353,12 @@ export default function IncomePlanner({
                         onChange={handleChange}
                         step="0.5"
                       />
-                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 text-sm">%</span>
+                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-300 text-sm">%</span>
                     </div>
                   </div>
                 )}
                 <Switch 
+                  aria-label="Save Your Raise"
                   checked={plan.details.autoEscalateSavings ?? true} 
                   onCheckedChange={handleToggleChange} 
                 />
@@ -395,13 +366,14 @@ export default function IncomePlanner({
             </div>
 
             {/* Disaster Simulator */}
-            <div className="mt-6 p-4 bg-rose-50 rounded-lg border border-rose-100 shadow-sm flex flex-col gap-4">
+            <div className="mt-6 p-4 bg-rose-950/20 rounded-sm border border-rose-400/30 shadow-sm flex flex-col gap-4">
               <div className="flex items-center justify-between">
                 <div className="space-y-1">
-                  <Label className="text-base font-semibold text-rose-900">Stress Test: Disaster Simulator</Label>
-                  <p className="text-sm text-rose-700">Simulate a severe macroeconomic shock to see if your plan survives.</p>
+                  <Label className="text-base font-semibold text-rose-200">Stress Test: Disaster Simulator</Label>
+                  <p className="text-sm text-rose-300">Simulate a severe macroeconomic shock to see if your plan survives.</p>
                 </div>
                 <Switch 
+                  aria-label="Disaster Simulator"
                   checked={plan.details.disasterConfig?.active ?? false} 
                   onCheckedChange={(checked) => handleDisasterChange('active', checked)} 
                 />
@@ -410,28 +382,28 @@ export default function IncomePlanner({
               {plan.details.disasterConfig?.active && (
                 <div className="grid md:grid-cols-2 gap-4 mt-2">
                   <div className="space-y-2">
-                    <Label className="text-sm font-medium text-rose-800">Event Type</Label>
+                    <Label className="text-sm font-medium text-rose-200">Event Type</Label>
                     <select
                       value={plan.details.disasterConfig.type || 'recession'}
                       onChange={(e) => handleDisasterChange('type', e.target.value)}
-                      className="flex h-10 w-full rounded-md border border-input bg-white px-3 py-2 text-sm ring-offset-background border-rose-200"
+                      className="flex h-10 w-full rounded-md border border-input bg-slate-900 text-white px-3 py-2 text-sm ring-offset-background border-rose-200"
                     >
                       {Object.values(DISASTERS).map((d) => (
                         <option key={d.id} value={d.id}>{d.name}</option>
                       ))}
                     </select>
                     {plan.details.disasterConfig.type && (
-                      <p className="text-xs text-rose-600 mt-1 italic">
+                      <p className="text-xs text-rose-300 mt-1 italic">
                         {DISASTERS[plan.details.disasterConfig.type as DisasterType]?.historicalContext}
                       </p>
                     )}
                   </div>
                   <div className="space-y-2">
-                    <Label className="text-sm font-medium text-rose-800">Start Year</Label>
+                    <Label className="text-sm font-medium text-rose-200">Start Year</Label>
                     <select
-                      value={plan.details.disasterConfig.startYear || 'random'}
+                      value={plan.details.disasterConfig.startYear ?? 'random'}
                       onChange={(e) => handleDisasterChange('startYear', e.target.value === 'random' ? 'random' : Number(e.target.value))}
-                      className="flex h-10 w-full rounded-md border border-input bg-white px-3 py-2 text-sm ring-offset-background border-rose-200"
+                      className="flex h-10 w-full rounded-md border border-input bg-slate-900 text-white px-3 py-2 text-sm ring-offset-background border-rose-200"
                     >
                       <option value="random">Random (Surprise Me!)</option>
                       <option value="0">Year 1 (Immediate)</option>
@@ -443,19 +415,24 @@ export default function IncomePlanner({
                 </div>
               )}
             </div>
+          </fieldset>
           </CardContent>
           <CardFooter className="bg-slate-950/80 border-t border-white/10 py-4">
-            <div className="flex w-full items-center justify-between">
-              <Button 
-                onClick={updateChart} 
-                className={isDirty ? "bg-deco-gold hover:bg-deco-brass text-slate-950 font-display uppercase tracking-widest text-xs font-semibold" : "bg-slate-800 text-slate-300 font-display uppercase text-xs"}
-              >
-                {isDirty ? "Recalculate" : "Calculate"}
-              </Button>
-              <Button onClick={handleSave} disabled={loading} className="bg-deco-gold hover:bg-deco-brass text-slate-950 font-display uppercase tracking-widest text-xs font-semibold">
-                {plan.id === 'new' ? 'Save Plan' : 'Update Plan'}
-              </Button>
-            </div>
+            {comparison ? (
+              <RetirementComparisonActions saving={loading} canSave={!!user && !isDemoMode && !!whatIf && !whatIf.error}
+                reset={resetComparison} exit={exitComparison} save={handleSave} />
+            ) : (
+              <div className="flex w-full flex-wrap items-center gap-2">
+                <Button variant={calculatedPlan === basePlan ? "outline" : "default"} onClick={() => setCalculatedPlan(basePlan)}>{calculatedPlan ? 'Recalculate' : 'Calculate'}</Button>
+                <Button variant="outline" onClick={() => {
+                  setCalculatedPlan(basePlan);
+                  beginComparison(settings, plans);
+                }} disabled={loading}>Try a change</Button>
+                <Button onClick={handleSave} disabled={loading || isDemoMode}>
+                  {loading ? 'Saving…' : plan.id === 'new' ? 'Save Plan' : 'Update Plan'}
+                </Button>
+              </div>
+            )}
           </CardFooter>
         </Card>
       </div>
@@ -465,73 +442,67 @@ export default function IncomePlanner({
           <CardHeader className="flex flex-col sm:flex-row gap-3 justify-between sm:items-center border-b border-white/10">
             <div>
               <CardTitle className="text-2xl font-display font-semibold uppercase tracking-widest text-deco-gold">
-                Income Expectations
+                Retirement Projection
               </CardTitle>
-              <CardDescription className="text-muted-foreground font-light text-xs mt-1">
-                How much passive income are you set to earn?
-              </CardDescription>
+              {starting && !starting.error && (
+                <CardDescription className="text-muted-foreground font-light text-xs">
+                  Retirement at age {starting.retirementAge} in {starting.years} {starting.years === 1 ? 'year' : 'years'} ({year + starting.years})
+                </CardDescription>
+              )}
             </div>
-            
-            {/* Scenario Analysis Dropdown */}
-            <div className="flex items-center gap-2 bg-slate-900 p-2 rounded-sm border border-white/10">
-              <Label htmlFor="comparePlan" className="text-xs font-display uppercase tracking-widest text-muted-foreground whitespace-nowrap">Compare to:</Label>
-              <select
-                id="comparePlan"
-                value={comparisonPlanId}
-                onChange={(e) => {
-                  setComparisonPlanId(e.target.value);
-                  setIsDirty(true);
-                }}
-                className="h-8 rounded-sm border border-white/20 bg-slate-950 text-white px-2 py-1 text-xs focus:outline-none focus:border-deco-gold"
-              >
-                <option value="none">None</option>
-                {plans
-                  .filter(p => p.planType === 'income' && p.id !== plan.id)
-                  .map(p => (
-                    <option key={p.id} value={p.id}>{p.planName}</option>
-                  ))
-                }
-              </select>
-            </div>
-          </CardHeader>
-          <CardContent className="pt-6 flex flex-col gap-6">
-            <IncomeChart 
-              chartData={chartData} 
-              secondaryChartData={comparisonChartData.length > 0 ? comparisonChartData : undefined}
-            />
-
-            {/* Delta Board */}
-            {comparisonChartData.length > 0 && chartData.length > 0 && (
-              <div className="bg-slate-900/90 p-4 rounded-sm border border-white/10">
-                <h3 className="text-xs font-display uppercase tracking-widest text-deco-gold mb-4 text-center">Scenario Comparison (Primary vs Comparison)</h3>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                  {[10, 20, 30, 40].map(yearsOut => {
-                    // yearIndex is the number of years from start. The first index is year 0, so year 10 is index 10.
-                    const delta = getDelta(yearsOut);
-                    if (!delta) return null;
-                    const balanceIsPositive = delta.balanceDiff >= 0;
-                    const incomeIsPositive = delta.incomeDiff >= 0;
-
-                    return (
-                      <div key={yearsOut} className="bg-slate-50 p-3 rounded border text-center">
-                        <div className="text-sm font-bold text-slate-500 mb-2">Year {yearsOut}</div>
-                        <div className="flex flex-col gap-1">
-                          <div className={`text-sm font-semibold ${balanceIsPositive ? 'text-emerald-600' : 'text-rose-600'}`}>
-                            Balance: {balanceIsPositive ? '+' : ''}${Math.round(delta.balanceDiff).toLocaleString()}
-                          </div>
-                          <div className={`text-sm font-semibold ${incomeIsPositive ? 'text-emerald-600' : 'text-rose-600'}`}>
-                            Income: {incomeIsPositive ? '+' : ''}${Math.round(delta.incomeDiff).toLocaleString()}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+            {!comparison && plans.some(saved => saved.planType === 'income' && saved.id !== plan.id) && (
+              <div className="flex items-center gap-2">
+                <Label htmlFor="comparePlan">Compare with saved plan</Label>
+                <select id="comparePlan" value={comparisonPlanId} onChange={event => setComparisonPlanId(event.target.value)}
+                  className="h-8 rounded-sm border border-white/10 bg-slate-950 px-2 text-xs">
+                  <option value="none">None</option>
+                  {plans.filter(saved => saved.planType === 'income' && saved.id !== plan.id).map(saved => (
+                    <option key={saved.id} value={saved.id}>{saved.planName}</option>
+                  ))}
+                </select>
               </div>
             )}
+          </CardHeader>
+          <CardContent className="pt-6 flex flex-col gap-6">
+            {starting?.error && <p role="alert" className="text-rose-400 text-sm">{starting.error}</p>}
+            {whatIf?.error && whatIf.error !== starting?.error && <p role="alert" className="text-rose-400 text-sm">{whatIf.error}</p>}
+            {starting && (!starting.error || (whatIf && !whatIf.error)) && (
+              <RetirementResults comparison={!!whatIf} measures={measures} alternativeLabel={savedComparison?.planName} />
+            )}
+            {!!starting?.chartData.length && <IncomeChart chartData={starting.chartData} secondaryChartData={whatIf?.chartData} />}
           </CardContent>
         </Card>
       </div>
     </main>
   );
+}
+
+function incomeResult(plan: IncomePlan, settings: GlobalSettings | null, year: number, horizon?: number) {
+  const inherited = plan.details.useGlobalSettings !== false ? settings : null;
+  const currentAge = inherited?.currentAge ?? plan.details.currentAge ?? 30;
+  const years = horizon ?? plan.details.timelineYears ?? (inherited ? inherited.retirementAge - currentAge : 25);
+  const draw = inherited?.withdrawalRate ?? plan.details.withdrawalRate ?? 0.04;
+  const tax = plan.details.retirementTaxRate;
+  const chartData = projectIncome(plan, settings, year, years);
+  const first = years === 0 ? projectIncome(plan, settings, year, 1)[0] : chartData[0];
+  const balance = years === 0 ? plan.details.balance : chartData.at(-1)?.balance;
+  if (!first || balance === undefined || ![balance, first.takeHome, first.netContribution, first.saveRate].every(Number.isFinite) ||
+      !Number.isInteger(years) || years < 0 || years > 120 ||
+      !Number.isFinite(currentAge) || currentAge < 0 || !Number.isFinite(draw) || draw < 0 || draw > 1 ||
+      (tax !== undefined && (!Number.isFinite(tax) || tax < 0 || tax > 1))) {
+    return { chartData: [], years, retirementAge: currentAge + years, balance: null, grossMonthly: null, netMonthly: null,
+      monthlySavings: null, takeHomeMonthly: null, savingsRate: null, error: 'Review your ages, deposits, growth, withdrawal and tax assumptions.' };
+  }
+  return {
+    chartData,
+    years,
+    retirementAge: currentAge + years,
+    balance,
+    grossMonthly: retirementIncome(balance, draw) / 12,
+    netMonthly: tax === undefined ? null : retirementIncome(balance, draw, tax) / 12,
+    monthlySavings: first.netContribution / 12,
+    takeHomeMonthly: first.takeHome / 12,
+    savingsRate: first.saveRate * 100,
+    error: null,
+  };
 }

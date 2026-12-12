@@ -1,6 +1,10 @@
 "use client"
 
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
+import Link from 'next/link';
+import Image from 'next/image';
+import { useFinanceScope } from '@/contexts/FinanceScope';
+import { useSettings } from '@/contexts/SettingsContext';
 import { WizardProvider, useWizard } from '@/components/onboarding/WizardProvider';
 import { useAuth } from '@/contexts/AuthContext';
 import { useRouter } from 'next/navigation';
@@ -29,7 +33,7 @@ function WizardContent() {
   ];
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-white flex flex-col items-center justify-center p-4">
+    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-950 to-slate-900 text-white flex flex-col items-center justify-center px-4 pb-20 pt-24">
       {/* Absolute Exit Button */}
       <div className="absolute top-6 right-6">
         <Button variant="ghost" className="text-white/70 hover:text-white" onClick={() => router.push('/')}>
@@ -65,14 +69,16 @@ function WizardContent() {
 }
 
 import SignInButton from '@/components/SignInButton';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { ShieldCheck, Sparkles, TrendingUp, Wallet } from 'lucide-react';
 
 export default function OnboardingPage() {
   const { user, loading } = useAuth();
+  const { scope } = useFinanceScope();
+  const { settings, loading: loadingSettings } = useSettings();
   const [guestMode, setGuestMode] = useState(false);
 
-  if (loading) {
+  if (loading || scope.kind === 'loading' || loadingSettings) {
     return (
       <div className="min-h-screen bg-slate-950 text-white flex flex-col items-center justify-center p-4 bg-deco-pattern">
         <div className="flex items-center gap-3 text-deco-gold font-display uppercase tracking-widest text-lg animate-pulse">
@@ -82,14 +88,14 @@ export default function OnboardingPage() {
     );
   }
 
-  if (!user && !guestMode) {
+  if (!user && !guestMode && scope.kind !== 'demo') {
     return (
       <div className="min-h-screen bg-slate-950 text-foreground flex flex-col items-center justify-center p-6 bg-deco-pattern relative overflow-hidden">
         <div className="w-full max-w-2xl text-center space-y-8 z-10">
           
           {/* Logo & Header */}
           <div className="flex flex-col items-center gap-3">
-            <img
+            <Image
               src="/tophat_logo.png"
               width={140}
               height={140}
@@ -100,7 +106,7 @@ export default function OnboardingPage() {
               Tophat Financial
             </h1>
             <p className="text-lg text-muted-foreground max-w-lg mx-auto font-light">
-              Tailored Wealth Engineering & Holistic Financial Planning
+              Start with a retirement projection. Add the other details whenever you’re ready.
             </p>
           </div>
 
@@ -109,11 +115,11 @@ export default function OnboardingPage() {
             <Card className="bg-card/40 border-white/10 backdrop-blur-md">
               <CardHeader className="p-4 pb-2">
                 <CardTitle className="text-xs text-deco-gold flex items-center gap-2">
-                  <TrendingUp className="h-4 w-4" /> Single Master Plan
+                  <TrendingUp className="h-4 w-4" /> Independent plans
                 </CardTitle>
               </CardHeader>
               <CardContent className="p-4 pt-0 text-xs text-muted-foreground">
-                Aggregate portfolios, debts, real estate, and goals into one holistic plan.
+                Preview your plans together, then choose which ones to include in Settings.
               </CardContent>
             </Card>
 
@@ -152,6 +158,8 @@ export default function OnboardingPage() {
             </Button>
           </div>
 
+          <Link href="/" className="inline-flex text-sm text-deco-gold underline">Open tools without setup</Link>
+
           <p className="text-xs text-muted-foreground/60 pt-4">
             Sign in to sync your plans seamlessly across devices via secure Firebase Authentication.
           </p>
@@ -161,7 +169,11 @@ export default function OnboardingPage() {
   }
 
   return (
-    <WizardProvider>
+    <WizardProvider key={scope.key} defaults={settings ? {
+      age: settings.currentAge,
+      retirementAge: settings.retirementAge,
+      primaryIncome: settings.incomes.reduce((sum, income) => sum + income.amount, 0)
+    } : undefined}>
       <WizardContent />
     </WizardProvider>
   );

@@ -1,93 +1,45 @@
-"use client"
- 
-import { Bar, BarChart, CartesianGrid, XAxis, YAxis, Line, ComposedChart, ResponsiveContainer, Area } from "recharts"
-import { CollegeChartData } from '@/types/chart';
+"use client";
 
-import {
-    ChartConfig,
-    ChartContainer,
-    ChartTooltip,
-    ChartTooltipContent,
-    ChartLegend,
-    ChartLegendContent,
- } from "@/components/ui/chart"
+import { CartesianGrid, ComposedChart, Line, ReferenceDot, XAxis, YAxis, Tooltip } from 'recharts';
+import { ChartContainer } from '@/components/ui/chart';
+import type { CollegeChartData } from '@/types/chart';
 
-interface CollegeChartProps {
+const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+const compact = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 1 });
+const gold = '#CDA964';
+const blue = '#8CBAD5';
+
+export function CollegeChart({ chartData, startingData, isThumbnail = false }: {
   chartData: CollegeChartData[];
+  startingData?: CollegeChartData[];
   isThumbnail?: boolean;
-}
-
-export function CollegeChart({ chartData, isThumbnail = false }: CollegeChartProps) {
-    const chartConfig = {
-      balance: {
-        label: "Total Balance",
-        color: "#2563eb",
-      },
-      totalContributions: {
-        label: "Total Contributions",
-        color: "#3b82f6",
-      },
-      projectedCost: {
-        label: "Target Amount",
-        color: "#f59e0b",
-      },
-    } satisfies ChartConfig
-
-    // For thumbnails, we'll use a subset of the data
-    const thumbnailData = isThumbnail ? chartData.filter((_, index) => index % Math.max(1, Math.floor(chartData.length / 5)) === 0) : chartData;
-
-    return (
-        <ChartContainer config={chartConfig} className={isThumbnail ? "h-[100px] w-full" : "min-h-[200px] w-half"}>
-          <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart data={thumbnailData}>
-              <CartesianGrid vertical={false} strokeDasharray="3 3" />
-              <XAxis
-                dataKey="age"
-                tickLine={false}
-                tickMargin={10}
-                axisLine={false}
-                hide={isThumbnail}
-                label={isThumbnail ? undefined : { value: 'Child Age', position: 'insideBottom', offset: -5 }}
-              />
-              <YAxis 
-                yAxisId="left" 
-                label={isThumbnail ? undefined : { value: 'Amount ($)', angle: -90, position: 'insideLeft', offset: 0, dy: 0 }}
-                tickFormatter={(value) => `$${value.toLocaleString()}`}
-                hide={isThumbnail}
-              />
-              {!isThumbnail && (
-                <>
-                  <ChartTooltip content={<ChartTooltipContent />} />
-                  <ChartLegend content={<ChartLegendContent />} />
-                </>
-              )}
-              <Area
-                type="monotone"
-                dataKey="totalContributions"
-                fill="var(--color-totalContributions)"
-                stroke="var(--color-totalContributions)"
-                yAxisId="left"
-                fillOpacity={0.4}
-              />
-              <Line
-                type="monotone" 
-                dataKey="balance" 
-                stroke="var(--color-balance)"
-                strokeWidth={3} 
-                yAxisId="left" 
-                dot={false}
-              />
-              <Line
-                type="stepAfter" 
-                dataKey="projectedCost" 
-                stroke="var(--color-projectedCost)"
-                strokeWidth={2} 
-                strokeDasharray="5 5"
-                yAxisId="left" 
-                dot={false}
-              />
-            </ComposedChart>
-          </ResponsiveContainer>
-        </ChartContainer>
-    )
+}) {
+  if (!chartData.length) return null;
+  const data = chartData.map((row, i) => ({ ...row, startingBalance: startingData?.[i]?.balance }));
+  const end = data[data.length - 1];
+  return (
+    <figure className="w-full min-w-0">
+      <ChartContainer config={{ balance: { label: 'Balance at enrollment', color: gold } }}
+        role="img" aria-label={`Projected education savings from age ${data[0].age} to age ${end.age}. Enrollment balance ${dollars.format(end.balance)}.`}
+        className={isThumbnail ? 'h-[90px] w-full' : 'h-[235px] w-full sm:h-[265px]'}>
+        <ComposedChart data={data} margin={{ left: 0, right: 12, top: 12, bottom: 0 }}>
+          {!isThumbnail && <CartesianGrid vertical={false} stroke="#303032" strokeDasharray="3 5" />}
+          <XAxis dataKey="age" hide={isThumbnail} axisLine={false} tickLine={false} minTickGap={20}
+            tickFormatter={v => `Age ${Number(Number(v).toFixed(2))}`} tickMargin={8} />
+          <YAxis hide={isThumbnail} width={58} axisLine={false} tickLine={false} tickFormatter={v => compact.format(v)} />
+          {!isThumbnail && <Tooltip labelFormatter={v => `Age ${v}`} formatter={v => dollars.format(Number(v))}
+            contentStyle={{ background: '#141416', border: '1px solid #4c4537', color: '#fafafa' }} />}
+          {startingData && <Line dataKey="startingBalance" name="Starting point" stroke={blue} strokeWidth={2}
+            strokeDasharray="6 4" dot={false} isAnimationActive={false} />}
+          <Line dataKey="balance" name={startingData ? 'What if' : 'Balance'} stroke={gold} strokeWidth={3}
+            dot={false} isAnimationActive={false} />
+          <ReferenceDot x={end.age} y={end.balance} r={isThumbnail ? 3 : 5} fill={gold} stroke="#201c13" />
+        </ComposedChart>
+      </ChartContainer>
+      {!isThumbnail && startingData && <figcaption className="flex flex-wrap justify-center gap-5 text-xs text-muted-foreground">
+        <span className="flex items-center gap-2"><i className="w-6 border-t-2 border-dashed" style={{ borderColor: blue }} />Starting point</span>
+        <span className="flex items-center gap-2"><i className="w-6 border-t-2" style={{ borderColor: gold }} />What if</span>
+      </figcaption>}
+    </figure>
+  );
 }

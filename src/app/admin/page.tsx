@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
+import { useDemoMode } from '@/contexts/DemoModeContext';
 import AdminDashboard from '@/components/admin/AdminDashboard';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -29,7 +30,8 @@ const INITIAL_MOCK_USERS: UserRecord[] = [
 ];
 
 export default function AdminPage() {
-  const { user, role, setRole } = useAuth();
+  const { user, role } = useAuth();
+  const { isDemoMode, demoModeReady } = useDemoMode();
   const [users, setUsers] = useState<UserRecord[]>(INITIAL_MOCK_USERS);
   const [loadingUsers, setLoadingUsers] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
@@ -39,7 +41,7 @@ export default function AdminPage() {
 
   React.useEffect(() => {
     async function loadRealUsers() {
-      if (role !== 'admin') {
+      if (!demoModeReady || isDemoMode || role !== 'admin') {
         setLoadingUsers(false);
         return;
       }
@@ -57,9 +59,11 @@ export default function AdminPage() {
       }
     }
     loadRealUsers();
-  }, [role]);
+  }, [role, isDemoMode, demoModeReady]);
 
-  if (role !== 'admin') {
+  if (isDemoMode) return <p>Exit demo mode to manage your account.</p>;
+
+  if (!demoModeReady || isDemoMode || role !== 'admin') {
     return (
       <main className="bg-deco-pattern min-h-screen p-8 flex items-center justify-center">
         <Card className="max-w-md bg-card/60 backdrop-blur-md border border-rose-500/30 text-center rounded-sm">
@@ -75,15 +79,6 @@ export default function AdminPage() {
             <p className="text-xs text-muted-foreground mb-4">
               Current account: <span className="text-white font-semibold">{user?.email || 'Not Signed In'}</span> (Role: <span className="uppercase text-deco-gold">{role}</span>)
             </p>
-            {user && (
-              <Button 
-                variant="outline"
-                onClick={() => setRole('admin')}
-                className="border-deco-gold/40 text-deco-gold hover:bg-deco-gold/10 font-display uppercase text-xs tracking-wider"
-              >
-                Temporarily Elevate Session to Admin (Dev Mode)
-              </Button>
-            )}
           </CardContent>
         </Card>
       </main>
@@ -191,7 +186,7 @@ export default function AdminPage() {
       </div>
 
       {/* Admin Key Generator Component */}
-      <AdminDashboard currentRole={role} onRoleChange={setRole} />
+      <AdminDashboard currentRole={role} />
 
       {/* User Directory Management Table */}
       <Card className="bg-card/60 backdrop-blur-md border border-deco-gold/30 rounded-sm">

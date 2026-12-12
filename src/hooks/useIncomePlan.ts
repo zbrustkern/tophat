@@ -1,13 +1,14 @@
 import { useState, useCallback } from 'react';
 import { db } from '@/lib/firebase/clientApp';
 import { doc, setDoc, deleteDoc, collection, getDoc } from 'firebase/firestore';
-import { useAuth } from '@/contexts/AuthContext';
+import { useFinanceScope } from '@/contexts/FinanceScope';
+import { planDocumentData, readPlanDocument } from '@/lib/firebase/planStorage';
 import { IncomePlan } from '@/types/chart';
 import { usePlans } from '@/contexts/PlansContext';
 
 export function useIncomePlan(initialPlanId: string | null = null) {
-  const { plans, refreshPlans } = usePlans();
-  const { user } = useAuth();
+  const { plans } = usePlans();
+  const { scope, isCurrentScope } = useFinanceScope();
   
   const [plan, setPlan] = useState<IncomePlan | null>(
     initialPlanId ? plans.find(p => p.id === initialPlanId) as IncomePlan || null : null
@@ -16,27 +17,21 @@ export function useIncomePlan(initialPlanId: string | null = null) {
   const [error, setError] = useState<string | null>(null);
 
   const createPlan = useCallback(async (newPlan: Omit<IncomePlan, 'id' | 'lastUpdated'>) => {
-    if (!user || !db) throw new Error("Must be logged in and db initialized");
+    if (scope.kind !== 'account' || !db || !isCurrentScope()) throw new Error("Must be logged in and db initialized");
     setLoading(true);
     setError(null);
 
     try {
-      const docRef = doc(collection(db, 'users', user.uid, 'plans'));
-      const planData = {
-        planName: newPlan.planName,
-        planType: 'income',
-        details: newPlan.details,
-        userId: user.uid,
-        lastUpdated: new Date()
-      };
-      
-      await setDoc(docRef, planData);
-      
-      const createdPlan: IncomePlan = { 
-        ...newPlan, 
+      const docRef = doc(collection(db, 'users', scope.uid, 'plans'));
+      const createdPlan: IncomePlan = {
+        ...newPlan,
         id: docRef.id,
-        lastUpdated: planData.lastUpdated
+        lastUpdated: new Date(),
+        membership: newPlan.membership ?? 'standalone',
       };
+
+      await setDoc(docRef, planDocumentData(createdPlan, scope.uid));
+      if (!isCurrentScope()) throw new Error('The active profile changed.');
       setPlan(createdPlan);
       return createdPlan;
     } catch (error) {
@@ -46,29 +41,18 @@ export function useIncomePlan(initialPlanId: string | null = null) {
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [scope, isCurrentScope]);
 
   const updatePlan = useCallback(async (planToUpdate: IncomePlan) => {
-    if (!user || !db) throw new Error("Must be logged in to update plans");
+    if (scope.kind !== 'account' || !db || !isCurrentScope()) throw new Error("Must be logged in to update plans");
     setLoading(true);
     setError(null);
   
     try {
-      const docRef = doc(db, 'users', user.uid, 'plans', planToUpdate.id);
-      const planData = {
-        planName: planToUpdate.planName,
-        planType: planToUpdate.planType,
-        details: planToUpdate.details,
-        userId: user.uid,
-        lastUpdated: new Date()
-      };
-
-      await setDoc(docRef, planData, { merge: true });
-      
-      const updatedPlan = {
-        ...planToUpdate,
-        lastUpdated: planData.lastUpdated
-      };
+      const docRef = doc(db, 'users', scope.uid, 'plans', planToUpdate.id);
+      const updatedPlan = { ...planToUpdate, lastUpdated: new Date() };
+      await setDoc(docRef, planDocumentData(updatedPlan, scope.uid), { merge: true });
+      if (!isCurrentScope()) throw new Error('The active profile changed.');
       setPlan(updatedPlan);
       return updatedPlan;
     } catch (error) {
@@ -78,15 +62,16 @@ export function useIncomePlan(initialPlanId: string | null = null) {
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [scope, isCurrentScope]);
 
   const deletePlan = useCallback(async (planId: string) => {
-    if (!user || !db) throw new Error("Must be logged in to delete plans");
+    if (scope.kind !== 'account' || !db || !isCurrentScope()) throw new Error("Must be logged in to delete plans");
     setLoading(true);
     setError(null);
 
     try {
-      await deleteDoc(doc(db, 'users', user.uid, 'plans', planId));
+      await deleteDoc(doc(db, 'users', scope.uid, 'plans', planId));
+      if (!isCurrentScope()) throw new Error('The active profile changed.');
       setPlan(null);
     } catch (error) {
       console.error("Error deleting plan:", error);
@@ -95,29 +80,21 @@ export function useIncomePlan(initialPlanId: string | null = null) {
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [scope, isCurrentScope]);
 
   const readPlan = useCallback(async (planId: string) => {
-    if (!user || !db) throw new Error("Must be logged in to read plans");
+    if (scope.kind !== 'account' || !db || !isCurrentScope()) throw new Error("Must be logged in to read plans");
     setLoading(true);
     setError(null);
 
     try {
-      const docSnap = await getDoc(doc(db, 'users', user.uid, 'plans', planId));
-      if (docSnap.exists()) {
-        const data = docSnap.data();
-        const planData: IncomePlan = {
-          id: docSnap.id,
-          planName: data.planName,
-          planType: data.planType,
-          details: data.details,
-          lastUpdated: data.lastUpdated?.toDate ? data.lastUpdated.toDate() : new Date()
-        };
-        setPlan(planData);
-        return planData;
-      } else {
-        throw new Error("Plan not found");
-      }
+      const docSnap = await getDoc(doc(db, 'users', scope.uid, 'plans', planId));
+      if (!isCurrentScope()) throw new Error('The active profile changed.');
+      if (!docSnap.exists() || docSnap.data().planType !== 'income') throw new Error('Plan not found.');
+      const planData = await readPlanDocument(db, scope.uid, docSnap.id, docSnap.data()) as IncomePlan;
+      if (!isCurrentScope()) throw new Error('The active profile changed.');
+      setPlan(planData);
+      return planData;
     } catch (error) {
       console.error("Error reading plan:", error);
       setError("Failed to read plan. Please try again.");
@@ -125,7 +102,7 @@ export function useIncomePlan(initialPlanId: string | null = null) {
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [scope, isCurrentScope]);
 
   const updatePlanField = useCallback((name: string, value: string | number) => {
     setPlan(prev => {

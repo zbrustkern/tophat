@@ -1,5 +1,6 @@
 import { Inter, Outfit } from "next/font/google"
 import { cn } from "@/lib/utils"
+import { PlanNavigationHistory } from "@/components/PlanNavigationHistory"
 import { Providers } from "@/components/providers"
 import { NavBar } from "@/components/NavBar"
 import { DemoBanner } from "@/components/DemoBanner"
@@ -21,11 +22,12 @@ export default function RootLayout({
         inter.variable,
         outfit.variable
       )}>
+        <PlanNavigationHistory />
         <Providers>
           <div className="flex min-h-screen">
             <NavBar />
             {/* Main content wrapper with proper offset and padding */}
-            <div className="flex-1 md:ml-64">
+            <div className="min-w-0 flex-1 md:ml-64">
               <DemoBanner />
               {/* Mobile header offset */}
               <div className="h-14 md:h-0" />

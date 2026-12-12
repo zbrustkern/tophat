@@ -32,7 +32,8 @@ describe('User Story: Dashboard displays saved plans', () => {
     render(<Dashboard />);
 
     expect(screen.getByText('No Plans Yet')).toBeInTheDocument();
-    expect(screen.getByText('Create your first financial plan by clicking one of the buttons above.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'New College Plan' })).toHaveAttribute('href', '/college?plan=new');
+    expect(screen.getByRole('link', { name: 'Optional Setup' })).toHaveAttribute('href', '/onboarding');
   });
 
   it('displays all a users saved plans', () => {
@@ -40,7 +41,9 @@ describe('User Story: Dashboard displays saved plans', () => {
     (usePlans as any).mockReturnValue({
       plans: [
         { id: '1', planName: 'My Awesome Income Plan', planType: 'income', details: { income: 100000 } },
-        { id: '2', planName: 'Retirement Savings', planType: 'savings', details: { desiredIncome: 80000 } }
+        { id: '2', planName: 'Retirement Savings', planType: 'savings', details: { desiredIncome: 80000 } },
+        { id: '3', planName: 'Oak House', planType: 'house', details: { currentValue: 500000, currentLoanBalance: 400000 } },
+        { id: '4', planName: 'Legacy Plan', planType: 'debt', details: {} }
       ],
       loading: false
     });
@@ -52,5 +55,8 @@ describe('User Story: Dashboard displays saved plans', () => {
     expect(screen.getByText('My Awesome Income Plan')).toBeInTheDocument();
     // Verify Savings Plan shows up
     expect(screen.getByText('Retirement Savings')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open Oak House' })).toHaveAttribute('href', '/house?plan=3');
+    expect(screen.getByText('Loan Balance')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open Legacy Plan' })).not.toBeInTheDocument();
   });
 });

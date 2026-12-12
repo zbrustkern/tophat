@@ -8,7 +8,7 @@ export type WizardHolding = { id: string; ticker: string; shares: number; price:
 export type WizardAsset = { id: string; name: string; type: string; isPlaceholder: boolean; holdings: WizardHolding[]; };
 export type WizardIncome = { id: string; source: string; amount: number; expectedGrowth: number; };
 export type WizardDebt = { id: string; name: string; type: string; balance: number; rate: number; payment: number; };
-export type WizardGoal = { id: string; name: string; type: 'college' | 'house' | 'income_stream'; targetAmount?: number; timelineYears?: number; linkedAssetIds: string[]; };
+export type WizardGoal = { id: string; name: string; type: 'college' | 'house' | 'income_stream' | 'target_amount'; childAge?: number; targetAmount?: number; timelineYears?: number; linkedAssetIds: string[]; };
 export type WizardBudget = { housing: number; utilities: number; auto: number; food: number; insurance: number; kids: number; discretionary: number; };
 
 export interface WizardState {
@@ -44,6 +44,8 @@ export interface WizardState {
 
 interface WizardContextType {
   state: WizardState;
+  sessionId: string;
+  startedAt: Date;
   updateState: (updates: Partial<WizardState>) => void;
   nextStep: () => void;
   prevStep: () => void;
@@ -76,8 +78,10 @@ const initialState: WizardState = {
 
 const WizardContext = createContext<WizardContextType | undefined>(undefined);
 
-export function WizardProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<WizardState>(initialState);
+export function WizardProvider({ children, defaults }: { children: ReactNode; defaults?: Partial<WizardState> }) {
+  const [state, setState] = useState<WizardState>(() => ({ ...initialState, ...defaults }));
+  const [sessionId] = useState(() => uuidv4());
+  const [startedAt] = useState(() => new Date());
 
   const updateState = (updates: Partial<WizardState>) => {
     setState(prev => ({ ...prev, ...updates }));
@@ -97,7 +101,8 @@ export function WizardProvider({ children }: { children: ReactNode }) {
     setState(prev => ({ ...prev, assets: [...prev.assets, { ...asset, id: uuidv4() }] }));
   };
   const removeAsset = (id: string) => {
-    setState(prev => ({ ...prev, assets: prev.assets.filter(a => a.id !== id) }));
+    setState(prev => ({ ...prev, assets: prev.assets.filter(a => a.id !== id),
+      goals: prev.goals.map(goal => ({ ...goal, linkedAssetIds: goal.linkedAssetIds.filter(link => link !== id) })) }));
   };
 
   const addDebt = (debt: Omit<WizardDebt, 'id'>) => {
@@ -116,7 +121,7 @@ export function WizardProvider({ children }: { children: ReactNode }) {
 
   return (
     <WizardContext.Provider value={{
-      state, updateState, nextStep, prevStep,
+      state, sessionId, startedAt, updateState, nextStep, prevStep,
       addIncome, removeIncome, addAsset, removeAsset,
       addDebt, removeDebt, addGoal, removeGoal
     }}>

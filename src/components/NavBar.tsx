@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation"
 import SignInButton from "./SignInButton"
 import { useState } from 'react'
 import { Menu, LayoutDashboard, DollarSign, PiggyBank, GraduationCap, Target, CreditCard, Plane, Calculator, Settings, Home, ShieldCheck, Sparkles } from 'lucide-react'
+import { useDemoMode } from '@/contexts/DemoModeContext'
 import { useSettings } from '@/contexts/SettingsContext'
 import { useAuth } from '@/contexts/AuthContext'
 import { RedeemCodeModal } from './RedeemCodeModal'
@@ -22,6 +23,7 @@ interface NavSection {
 
 export function NavBar() {
   const pathname = usePathname()
+  const { isDemoMode } = useDemoMode()
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
   const [isUserDrawerOpen, setIsUserDrawerOpen] = useState(false)
   const [isRedeemModalOpen, setIsRedeemModalOpen] = useState(false)
@@ -187,13 +189,13 @@ export function NavBar() {
 
         <div className="p-3 border-t border-white/10 bg-slate-950/80 shrink-0 space-y-3">
           {/* SaaS Pro Conversion Nudge - Only visible to Free / Guest users */}
-          {role !== 'paid' && role !== 'admin' && (
+          {!isDemoMode && role !== 'paid' && role !== 'admin' && (
             <div className="p-3 bg-slate-900/90 border border-deco-gold/30 rounded-sm space-y-2">
               <div className="flex items-center gap-1.5 text-xs font-display font-semibold uppercase tracking-wider text-deco-gold">
                 <Sparkles className="h-3.5 w-3.5 text-deco-gold" /> Unlock Tophat Pro
               </div>
               <p className="text-[10px] text-muted-foreground leading-tight">
-                Master Dashboard, HYSA Float Optimizer, and Next-Dollar Strategy.
+                Explore cash flow and project your savings.
               </p>
               <div className="pt-1 space-y-1.5">
                 <button
@@ -298,7 +300,7 @@ export function NavBar() {
                 })}
               </div>
             </nav>
-            {role !== 'paid' && role !== 'admin' && (
+            {!isDemoMode && role !== 'paid' && role !== 'admin' && (
               <div className="p-4 border-t border-white/10 bg-slate-900 space-y-2">
                 <button
                   onClick={() => {
@@ -338,7 +340,7 @@ export function NavBar() {
             </div>
 
             <div className="space-y-2">
-              {role !== 'paid' && role !== 'admin' && (
+              {!isDemoMode && role !== 'paid' && role !== 'admin' && (
                 <button
                   onClick={() => {
                     setIsRedeemModalOpen(true);
@@ -366,7 +368,7 @@ export function NavBar() {
       </div>
 
       {/* License Code Modal */}
-      <RedeemCodeModal isOpen={isRedeemModalOpen} onClose={() => setIsRedeemModalOpen(false)} />
+      <RedeemCodeModal isOpen={!isDemoMode && isRedeemModalOpen} onClose={() => setIsRedeemModalOpen(false)} />
     </>
   )
 }

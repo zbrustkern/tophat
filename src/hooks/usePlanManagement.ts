@@ -2,89 +2,93 @@ import { useState, useCallback } from 'react';
 import { db } from '@/lib/firebase/clientApp';
 import { doc, setDoc, deleteDoc, collection } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
-import { useAuth } from '@/contexts/AuthContext';
-import { Plan } from '@/types/chart';
+import { useFinanceScope } from '@/contexts/FinanceScope';
+import { usePlans } from '@/contexts/PlansContext';
+import { planDocumentData } from '@/lib/firebase/planStorage';
+import type { Plan } from '@/types/chart';
 
 export function usePlanManagement<T extends Plan>() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { user } = useAuth();
+  const { scope, isCurrentScope } = useFinanceScope();
+  const { acceptSavedPlan, acceptDeletedPlan } = usePlans();
+
+  const ensureCurrentScope = useCallback(() => {
+    if (!isCurrentScope()) throw new Error('The active profile changed.');
+  }, [isCurrentScope]);
+
+  const requireAccount = useCallback(() => {
+    ensureCurrentScope();
+    if (scope.kind === 'demo') throw new Error('Demo plans are read-only.');
+    if (scope.kind !== 'account' || !db) throw new Error('Sign in to make changes to saved plans.');
+    return { uid: scope.uid, database: db };
+  }, [scope, ensureCurrentScope]);
 
   const savePlan = useCallback(async (plan: T): Promise<T> => {
-    if (!user || !db) throw new Error("Must be logged in to save plans");
     setLoading(true);
     setError(null);
 
     try {
+      const { uid, database } = requireAccount();
       const isNew = plan.id === 'new';
-      const docRef = isNew ? doc(collection(db, 'users', user.uid, 'plans')) : doc(db, 'users', user.uid, 'plans', plan.id);
-      
-      const planData = {
-        planName: plan.planName,
-        planType: plan.planType,
-        details: plan.details,
-        userId: user.uid,
-        lastUpdated: new Date()
-      };
-
-      await setDoc(docRef, planData, { merge: true });
-      
-      return {
+      const docRef = isNew ? doc(collection(database, 'users', uid, 'plans')) : doc(database, 'users', uid, 'plans', plan.id);
+      const saved = {
         ...plan,
         id: docRef.id,
-        lastUpdated: planData.lastUpdated
-      } as T;
-    } catch (err) {
-      console.error("Save Error: ", err);
-      const message = err instanceof Error ? err.message : 'Failed to save plan';
-      setError(message);
-      throw err;
+        lastUpdated: new Date(),
+        ...(isNew ? { membership: plan.membership ?? 'standalone' as const } : {}),
+      };
+
+      const data = planDocumentData(saved, uid);
+      // Replace the complete edited details map, including fields explicitly cleared
+      // in the form. Preserve unrelated document metadata outside the editor.
+      await setDoc(docRef, data, { mergeFields: Object.keys(data) });
+      ensureCurrentScope();
+      acceptSavedPlan?.(saved);
+      return saved;
+    } catch (error) {
+      if (isCurrentScope()) setError(error instanceof Error ? error.message : 'Failed to save plan.');
+      throw error;
     } finally {
-      setLoading(false);
+      if (isCurrentScope()) setLoading(false);
     }
-  }, [user]);
+  }, [requireAccount, ensureCurrentScope, isCurrentScope, acceptSavedPlan]);
 
   const deletePlan = useCallback(async (planId: string): Promise<void> => {
-    if (!user || !db) throw new Error("Must be logged in to delete plans");
     setLoading(true);
     setError(null);
 
     try {
-      await deleteDoc(doc(db, 'users', user.uid, 'plans', planId));
-    } catch (err) {
-      console.error("Delete Error: ", err);
-      const message = err instanceof Error ? err.message : 'Failed to delete plan';
-      setError(message);
-      throw err;
+      const { uid, database } = requireAccount();
+      await deleteDoc(doc(database, 'users', uid, 'plans', planId));
+      ensureCurrentScope();
+      acceptDeletedPlan?.(planId);
+    } catch (error) {
+      if (isCurrentScope()) setError(error instanceof Error ? error.message : 'Failed to delete plan.');
+      throw error;
     } finally {
-      setLoading(false);
+      if (isCurrentScope()) setLoading(false);
     }
-  }, [user]);
+  }, [requireAccount, ensureCurrentScope, isCurrentScope, acceptDeletedPlan]);
 
   const takeSnapshot = useCallback(async (planId: string): Promise<void> => {
-    // We keep snapshotting in a cloud function if it handles complex copying logic
     setLoading(true);
     setError(null);
-    try {
-      const functions = getFunctions();
-      const snapshotFunction = httpsCallable(functions, 'take_snapshot');
-      const result = await snapshotFunction({ planId });
-      const data = result.data as { success: boolean };
-      if (!data.success) throw new Error('Failed to take snapshot');
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to take snapshot';
-      setError(message);
-      throw err;
-    } finally {
-      setLoading(false);
-    }
-  }, []);
 
-  return {
-    loading,
-    error,
-    savePlan,
-    deletePlan,
-    takeSnapshot
-  };
+    try {
+      requireAccount();
+      if (!planId || planId === 'new') throw new Error('Save this plan before taking a snapshot.');
+      const snapshotFunction = httpsCallable<{ planId: string }, { success: boolean }>(getFunctions(), 'take_snapshot');
+      const { data } = await snapshotFunction({ planId });
+      ensureCurrentScope();
+      if (!data.success) throw new Error('Failed to take snapshot.');
+    } catch (error) {
+      if (isCurrentScope()) setError(error instanceof Error ? error.message : 'Failed to take snapshot.');
+      throw error;
+    } finally {
+      if (isCurrentScope()) setLoading(false);
+    }
+  }, [requireAccount, ensureCurrentScope, isCurrentScope]);
+
+  return { loading, error, savePlan, deletePlan, takeSnapshot };
 }

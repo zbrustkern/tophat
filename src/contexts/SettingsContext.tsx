@@ -1,10 +1,11 @@
-'use client'
+'use client';
 
-import React, { createContext, useState, useEffect, useContext } from 'react';
-import { useAuth } from './AuthContext';
+import { createContext, useState, useEffect, useContext, useCallback, type ReactNode } from 'react';
+import { useFinanceScope } from './FinanceScope';
 import { db } from '@/lib/firebase/clientApp';
 import { doc, onSnapshot, setDoc } from 'firebase/firestore';
-import { GlobalSettings } from '@/types/chart';
+import { firestoreFields } from '@/lib/firebase/planStorage';
+import type { GlobalSettings } from '@/types/chart';
 import { DEMO_SETTINGS } from '@/lib/demoEngine';
 
 interface SettingsContextType {
@@ -23,110 +24,119 @@ const defaultSettings: GlobalSettings = {
   retirementAge: 65,
   payors: ['Person 1', 'Person 2', 'Joint'],
   incomes: [
-    { payorId: 'Person 1', amount: 100000 },
-    { payorId: 'Person 2', amount: 0 }
+    { payorId: 'Person 1', amount: 0 },
+    { payorId: 'Person 2', amount: 0 },
   ],
   filingStatus: 'Single',
   stateOfResidence: 'TX',
   dependents: 0,
-  activePlans: {}
+  activePlans: {},
 };
+
+type Scope = ReturnType<typeof useFinanceScope>['scope'];
+interface ScopedSettings {
+  scope: Scope;
+  settings: GlobalSettings;
+  error: string | null;
+}
 
 const SettingsContext = createContext<SettingsContextType | undefined>(undefined);
 
-export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user, loading: authLoading } = useAuth();
-  const [settings, setSettings] = useState<GlobalSettings | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+function readLocalSettings(key: string): GlobalSettings {
+  try {
+    const stored = localStorage.getItem(key);
+    if (stored) return { ...defaultSettings, ...JSON.parse(stored) };
+  } catch (error) {
+    console.warn('Failed to read local settings:', error);
+  }
+  return defaultSettings;
+}
+
+export function SettingsProvider({ children }: { children: ReactNode }) {
+  const { scope, isCurrentScope } = useFinanceScope();
+  const [stored, setStored] = useState<ScopedSettings | null>(null);
+  const current = stored?.scope === scope ? stored : null;
+  // The old shared key could hold a signed-in user's settings.
+  const storageKey = `tophat_local_settings:${scope.key}`;
 
   useEffect(() => {
-    const isDemo = typeof window !== 'undefined' && localStorage.getItem('tophat_demo_mode') === 'true';
-    if (isDemo) {
-      setSettings(DEMO_SETTINGS);
-      setLoading(false);
-      setError(null);
+    if (scope.kind === 'loading' || scope.kind === 'demo' || !isCurrentScope()) return;
+    if (scope.kind === 'guest' || !db) {
+      setStored({ scope, settings: readLocalSettings(storageKey), error: null });
       return;
     }
+    if (scope.kind !== 'account') return;
 
-    if (authLoading) {
-      setLoading(true);
-      return;
-    }
-
-    if (!user || !db) {
-      let initialSettings = defaultSettings;
-      if (typeof window !== 'undefined') {
-        const local = localStorage.getItem('tophat_local_settings');
-        if (local) {
-          try {
-            initialSettings = { ...defaultSettings, ...JSON.parse(local) };
-          } catch (e) {
-            console.warn("Failed to parse local settings:", e);
-          }
-        }
-      }
-      setSettings(initialSettings);
-      setLoading(false);
-      setError(null);
-      return;
-    }
-
-    setLoading(true);
-    
-    // Listen to the global settings document
-    const docRef = doc(db, 'users', user.uid, 'settings', 'global');
-    
-    const unsubscribe = onSnapshot(docRef, (docSnap) => {
-      if (docSnap.exists()) {
-        const data = docSnap.data() as Partial<GlobalSettings>;
-        setSettings({ ...defaultSettings, ...data });
-      } else {
-        // If it doesn't exist, provide the default settings
-        setSettings(defaultSettings);
-      }
-      setLoading(false);
-      setError(null);
-    }, (err) => {
-      console.error("Error subscribing to global settings:", err);
-      setSettings(defaultSettings);
-      setError("Failed to load cloud settings (permissions or network). Using local defaults.");
-      setLoading(false);
+    let cancelled = false;
+    const docRef = doc(db, 'users', scope.uid, 'settings', 'global');
+    const unsubscribe = onSnapshot(docRef, snapshot => {
+      if (cancelled || !isCurrentScope()) return;
+      setStored({ scope, settings: { ...defaultSettings, ...snapshot.data() }, error: null });
+    }, error => {
+      if (cancelled || !isCurrentScope()) return;
+      console.error('Error subscribing to global settings:', error);
+      setStored({
+        scope,
+        settings: readLocalSettings(storageKey),
+        error: 'Failed to load cloud settings. Using settings stored on this device for this account.',
+      });
     });
 
-    return () => unsubscribe();
-  }, [user, authLoading]);
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [scope, storageKey, isCurrentScope]);
 
-  const updateSettings = async (newSettings: Partial<GlobalSettings>) => {
-    const merged = { ...(settings || defaultSettings), ...newSettings };
-    setSettings(merged);
+  const updateSettings = useCallback(async (newSettings: Partial<GlobalSettings>) => {
+    if (scope.kind === 'demo') throw new Error('Demo settings are read-only.');
+    if (scope.kind === 'loading' || !isCurrentScope()) throw new Error('Settings are loading or the profile changed.');
 
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('tophat_local_settings', JSON.stringify(merged));
-    }
+    const patch = firestoreFields(newSettings) as Partial<GlobalSettings>;
+    const merged = { ...(current?.settings ?? defaultSettings), ...patch };
 
-    if (user && db) {
-      try {
-        const docRef = doc(db, 'users', user.uid, 'settings', 'global');
-        await setDoc(docRef, newSettings, { merge: true });
-      } catch (err) {
-        console.error("Failed to sync settings to Firestore:", err);
-        throw err;
+    try {
+      if (scope.kind === 'account' && db) {
+        await setDoc(doc(db, 'users', scope.uid, 'settings', 'global'), patch, { merge: true });
+        if (!isCurrentScope()) throw new Error('The profile changed while settings were saving.');
       }
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(merged));
+      } catch (error) {
+        if (scope.kind !== 'account' || !db) throw error;
+        console.warn('Failed to cache account settings:', error);
+      }
+      setStored(previous => ({
+        scope,
+        settings: { ...(previous?.scope === scope ? previous.settings : defaultSettings), ...patch },
+        error: null,
+      }));
+    } catch (error) {
+      if (isCurrentScope()) {
+        setStored(previous => ({
+          scope,
+          settings: previous?.scope === scope ? previous.settings : defaultSettings,
+          error: 'Failed to save settings. Your edits are still on this page.',
+        }));
+      }
+      throw error;
     }
-  };
+  }, [scope, isCurrentScope, current, storageKey]);
 
   return (
-    <SettingsContext.Provider value={{ settings, loading, error, updateSettings }}>
+    <SettingsContext.Provider value={{
+      settings: scope.kind === 'demo' ? DEMO_SETTINGS : current?.settings ?? null,
+      loading: scope.kind !== 'demo' && !current,
+      error: current?.error ?? null,
+      updateSettings,
+    }}>
       {children}
     </SettingsContext.Provider>
   );
-};
+}
 
-export const useSettings = () => {
+export function useSettings() {
   const context = useContext(SettingsContext);
-  if (context === undefined) {
-    throw new Error('useSettings must be used within a SettingsProvider');
-  }
+  if (!context) throw new Error('useSettings must be used within a SettingsProvider');
   return context;
-};
+}

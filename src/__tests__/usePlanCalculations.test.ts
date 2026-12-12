@@ -31,11 +31,11 @@ describe('usePlanCalculations', () => {
       expect(data.length).toBe(25);
       
       // Year 1 expectations
-      expect(data[0].year).toBe(2024);
+      expect(data[0].year).toBe(new Date().getFullYear() + 1);
       expect(data[0].income).toBe(100000);
       expect(data[0].takeHome).toBe(48000); // 100000 * 0.8 * 0.6
       expect(data[0].netContribution).toBe(20000);
-      expect(data[0].balance).toBe(128000); // 100000 * 1.08 + 20000
+      expect(data[0].balance).toBeCloseTo(108000 + 20000 / 12 * .08 / (1.08 ** (1/12) - 1), 5);
       
       // Year 2 expectations
       expect(data[1].income).toBe(103000);

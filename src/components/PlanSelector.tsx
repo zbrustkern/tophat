@@ -1,7 +1,7 @@
-import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { usePlans } from '@/contexts/PlansContext';
-import { useSettings } from '@/contexts/SettingsContext';
+import { planHref } from '@/hooks/usePlanNavigation';
+import { confirmPlanNavigation } from '@/hooks/usePlanEditorNavigation';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Plus } from 'lucide-react';
@@ -15,39 +15,24 @@ interface PlanSelectorProps {
 export function PlanSelector({ planType, currentPlanId, basePath }: PlanSelectorProps) {
   const router = useRouter();
   const { plans } = usePlans();
-  const { settings } = useSettings();
-  
   const typePlans = plans.filter(p => p.planType === planType);
 
-  useEffect(() => {
-    // If no plan is specified in URL query, auto-select active plan or first available plan
-    if (!currentPlanId && typePlans.length > 0) {
-      const activePlans = settings?.activePlans || {};
-      let targetId: string | undefined;
-      
-      if (planType === 'income') targetId = activePlans.incomePlanIds?.[0] || activePlans.incomePlanId;
-      else if (planType === 'savings') targetId = activePlans.savingsPlanIds?.[0] || activePlans.savingsPlanId;
-      else if (planType === 'college') targetId = activePlans.collegePlanIds?.[0] || activePlans.collegePlanId;
-      else if (planType === 'budget') targetId = activePlans.budgetPlanId;
-      else if (planType === 'house') targetId = activePlans.housePlanId;
-      else if (planType === 'rebalance') targetId = activePlans.portfolioPlanId;
-
-      const matchedPlan = typePlans.find(p => p.id === targetId) || typePlans[0];
-      if (matchedPlan) {
-        router.replace(`${basePath}?plan=${matchedPlan.id}`);
-      }
-    }
-  }, [currentPlanId, typePlans, settings, planType, basePath, router]);
+  function selectPlan(id: string) {
+    if (!confirmPlanNavigation()) return;
+    const { search, hash } = window.location;
+    const restartDraft = id === 'new' && new URLSearchParams(search).get('plan') === 'new';
+    router.push(`${planHref(basePath, search, id, restartDraft)}${hash}`);
+  }
 
   return (
     <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6 bg-card/60 p-4 rounded-sm border border-deco-gold/20 backdrop-blur-md">
-      <div className="flex items-center gap-3">
-        <span className="text-xs font-display uppercase tracking-widest text-muted-foreground">Active Plan:</span>
+      <div className="flex w-full min-w-0 flex-col gap-2 sm:w-auto sm:flex-row sm:items-center sm:gap-3">
+        <span className="text-xs font-display uppercase tracking-widest text-muted-foreground">Current Plan</span>
         <Select 
-          value={currentPlanId || (typePlans[0]?.id) || 'new'} 
-          onValueChange={(value) => router.push(`${basePath}?plan=${value}`)}
+          value={currentPlanId ?? 'new'}
+          onValueChange={selectPlan}
         >
-          <SelectTrigger className="w-[260px] bg-slate-900 border-white/20 text-white font-sans text-xs focus:border-deco-gold">
+          <SelectTrigger aria-label="Current plan" className="w-full min-w-0 sm:w-[260px] bg-slate-900 border-white/20 text-white font-sans text-xs focus:border-deco-gold">
             <SelectValue placeholder="Select a plan..." />
           </SelectTrigger>
           <SelectContent className="bg-slate-900 border-white/20 text-white">
@@ -66,7 +51,7 @@ export function PlanSelector({ planType, currentPlanId, basePath }: PlanSelector
       <Button 
         variant="outline" 
         size="sm" 
-        onClick={() => router.push(`${basePath}?plan=new`)}
+        onClick={() => selectPlan('new')}
         className="text-xs border-deco-gold/40 text-deco-gold hover:bg-deco-gold/10 font-display uppercase tracking-wider"
       >
         <Plus className="h-4 w-4 mr-2" />

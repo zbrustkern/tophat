@@ -9,15 +9,11 @@ import { useWalletCalculations } from '@/hooks/useWalletCalculations';
 import { useAirlineOptimization } from '@/hooks/useAirlineOptimization';
 import { MonthlySpend, Valuations, CreditCard, SpendCategory, CARD_DATABASE, AIRLINE_TIERS } from '@/types/optimization';
 
-import { useAuth } from '@/contexts/AuthContext';
-import { db } from '@/lib/firebase/clientApp';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { useWalletProfile } from '@/hooks/useWalletProfile';
 import Link from 'next/link';
 
 export default function AirlineStatusPage() {
-  const { user } = useAuth();
-  const [isSaving, setIsSaving] = useState(false);
-  const [hasLoaded, setHasLoaded] = useState(false);
+  const { isAccount, profile, isSaving, feedback, saveProfile } = useWalletProfile();
   
   // Wallet state (inherited)
   const [spend, setSpend] = useState<MonthlySpend>({
@@ -58,48 +54,16 @@ export default function AirlineStatusPage() {
   const [organicStatus, setOrganicStatus] = useState({ united: 3000, american: 0 });
 
   useEffect(() => {
-    async function loadProfile() {
-      if (!user) return;
-      try {
-        if (!db) return;
-        const docSnap = await getDoc(doc(db, 'wallets', user.uid));
-        if (docSnap.exists()) {
-          const data = docSnap.data();
-          if (data.spend) setSpend(data.spend);
-          if (data.valuations) setValuations(data.valuations);
-          if (data.currentWalletIds) setCurrentWalletIds(data.currentWalletIds);
-          if (data.customCards) setCustomCards(data.customCards);
-          
-          if (data.targetCardId) setTargetCardId(data.targetCardId);
-          if (data.targetTierReq) setTargetTierReq(data.targetTierReq);
-          if (data.targetAirline) setTargetAirline(data.targetAirline);
-          if (data.organicStatus) setOrganicStatus(data.organicStatus);
-        }
-      } catch (e) {
-        console.error("Failed to load profile:", e);
-      } finally {
-        setHasLoaded(true);
-      }
-    }
-    loadProfile();
-  }, [user]);
-
-  const saveProfile = async () => {
-    if (!user || !db) return;
-    setIsSaving(true);
-    try {
-      await setDoc(doc(db, 'wallets', user.uid), {
-        targetCardId,
-        targetTierReq,
-        targetAirline,
-        organicStatus
-      }, { merge: true });
-    } catch (e) {
-      console.error("Failed to save profile:", e);
-    } finally {
-      setIsSaving(false);
-    }
-  };
+    if (!profile) return;
+    if (profile.spend) setSpend(profile.spend);
+    if (profile.valuations) setValuations(profile.valuations);
+    if (profile.currentWalletIds) setCurrentWalletIds(profile.currentWalletIds);
+    if (profile.customCards) setCustomCards(profile.customCards);
+    if (profile.targetCardId) setTargetCardId(profile.targetCardId);
+    if (profile.targetTierReq !== undefined) setTargetTierReq(profile.targetTierReq);
+    if (profile.targetAirline) setTargetAirline(profile.targetAirline);
+    if (profile.organicStatus) setOrganicStatus(profile.organicStatus);
+  }, [profile]);
 
   const { calculateWallet } = useWalletCalculations(spend, valuations, currentWalletIds, customCards);
   const walletResult = calculateWallet();
@@ -125,12 +89,22 @@ export default function AirlineStatusPage() {
           <h1 className="text-3xl font-bold tracking-tight text-slate-900">Airline Status Optimizer</h1>
           <p className="text-slate-500 mt-2 text-lg">Calculate the true opportunity cost of chasing status.</p>
         </div>
-        {user && (
-          <Button onClick={saveProfile} disabled={isSaving || !hasLoaded} className="bg-slate-900 text-white shrink-0">
+        {isAccount && (
+          <Button
+            onClick={() => saveProfile({ targetCardId, targetTierReq, targetAirline, organicStatus })}
+            disabled={isSaving || !profile}
+            className="bg-slate-900 text-white shrink-0"
+          >
             {isSaving ? "Saving..." : "Save Airline Targets"}
           </Button>
         )}
       </div>
+
+      {feedback && (
+        <p role={feedback.failed ? 'alert' : 'status'} className={feedback.failed ? 'text-sm text-red-800' : 'text-sm text-slate-700'}>
+          {feedback.message}
+        </p>
+      )}
 
       <div className="grid lg:grid-cols-12 gap-8">
         
