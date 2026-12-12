@@ -1,0 +1,16 @@
+sprints:
+  - id: SPRINT-0001
+    title: Try a change without losing the original
+    status: done
+    created: "2026-12-12T14:08:54+00:00"
+    updated: "2026-12-12T14:59:27+00:00"
+  - id: SPRINT-0002
+    title: Save an alternative without changing the household
+    status: done
+    created: "2026-12-12T14:59:27+00:00"
+    updated: "2026-12-12T14:59:27+00:00"
+  - id: SPRINT-0003
+    title: Ask both retirement questions
+    status: done
+    created: "2026-12-12T14:59:27+00:00"
+    updated: "2026-12-12T14:59:27+00:00"
