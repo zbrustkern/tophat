@@ -21,6 +21,7 @@ jobs:
     environment: ${{ github.ref == 'refs/heads/main' && 'production' || 'staging' }}
     env:
       PROJECT_ID: ${{ github.ref == 'refs/heads/main' && 'tophat-financial' || 'planner-cac2a' }}
+      NEXT_PUBLIC_NOTZEKE_SIGNIN: ${{ vars.NEXT_PUBLIC_NOTZEKE_SIGNIN }}
     steps:
       - uses: actions/checkout@v4
       

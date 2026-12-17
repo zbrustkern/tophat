@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -11,6 +12,9 @@ import { useAuth } from '@/contexts/AuthContext';
 import { confirmPlanNavigation } from '@/hooks/usePlanEditorNavigation';
 import { useToast } from '@/hooks/use-toast';
 import { getFunctions, httpsCallable } from 'firebase/functions';
+import { issuerFor } from '@/lib/notzeke-config';
+import { startSignIn } from '@/lib/notzeke';
+import { useDemoMode } from '@/contexts/DemoModeContext';
 
 function GoogleIcon() {
   return (
@@ -38,6 +42,8 @@ export function AuthModal({ isOpen, onClose, defaultTab = 'signin' }: AuthModalP
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const issuer = issuerFor();
+  const { isDemoMode } = useDemoMode();
   const { setRole } = useAuth();
   const { toast } = useToast();
 
@@ -69,7 +75,7 @@ export function AuthModal({ isOpen, onClose, defaultTab = 'signin' }: AuthModalP
     };
   }, [isOpen, onClose]);
 
-  if (!isOpen) return null;
+  if (!isOpen || typeof document === 'undefined') return null;
 
   const handleGoogleSignIn = async () => {
     if (!confirmPlanNavigation()) return;
@@ -149,8 +155,9 @@ export function AuthModal({ isOpen, onClose, defaultTab = 'signin' }: AuthModalP
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
+  // Keep the dialog outside the sidebar's scroll and stacking context.
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80">
       <Card ref={dialog} role="dialog" aria-modal="true" aria-labelledby="auth-title" className="w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto bg-card border border-border rounded-md text-foreground relative">
         <button
           onClick={onClose}
@@ -198,6 +205,21 @@ export function AuthModal({ isOpen, onClose, defaultTab = 'signin' }: AuthModalP
               Create Account
             </button>
           </div>
+
+          {issuer && activeTab === 'signin' && !isDemoMode && (
+            <div>
+              <Button type="button" className="w-full" disabled={loading} onClick={() => {
+                if (!confirmPlanNavigation()) return;
+                setLoading(true);
+                setErrorMsg(null);
+                void startSignIn(issuer).catch(() => {
+                  setLoading(false);
+                  setErrorMsg('Could not open NotZeke. Use your usual sign-in below.');
+                });
+              }}>Continue with NotZeke</Button>
+              <p className="mt-2 text-sm text-muted-foreground">Pilot for existing TopHat accounts using the same Google sign-in.</p>
+            </div>
+          )}
 
           {/* Google 1-Click Button */}
           <Button
@@ -296,6 +318,7 @@ export function AuthModal({ isOpen, onClose, defaultTab = 'signin' }: AuthModalP
           </form>
         </CardContent>
       </Card>
-    </div>
+    </div>,
+    document.body
   );
 }

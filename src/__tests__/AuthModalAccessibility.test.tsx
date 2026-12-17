@@ -31,3 +31,16 @@ it('names the dialog and fields, contains keyboard focus, closes with Escape and
   expect(trigger).toHaveFocus();
   trigger.remove();
 });
+
+it('offers the pilot only for sign-in alongside standard credentials when enabled', () => {
+  vi.stubEnv('NEXT_PUBLIC_FIREBASE_PROJECT_ID', 'planner-cac2a');
+  vi.stubEnv('NEXT_PUBLIC_NOTZEKE_SIGNIN', 'enabled');
+  try {
+    const view = render(<AuthModal isOpen onClose={vi.fn()}/>);
+    expect(screen.getByRole('button', { name: 'Continue with NotZeke' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Continue with Google' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Create Account' }));
+    expect(screen.queryByRole('button', { name: 'Continue with NotZeke' })).toBeNull();
+    view.unmount();
+  } finally { vi.unstubAllEnvs(); }
+});

@@ -2,6 +2,16 @@
 
 Tophat Financial is a comprehensive, highly interactive personal finance and tactical portfolio planner. It enables users to project their income, visualize their savings trajectory, plan for college expenses, and dynamically allocate their tactical portfolio—all synchronized securely with a serverless backend.
 
+## Optional NotZeke sign-in
+
+Regular Google and email sign-in remain available. An approved pilot member can use **Continue with NotZeke** to open an existing TopHat account linked to the same Google provider ID. Email alone cannot select a plan. Unmatched accounts and accounts with MFA must use regular sign-in. No data or roles are copied.
+
+1. Configure the exact TopHat origin and enable `tophat` on the matching NotZeke backend. The staging project `planner-cac2a` uses `https://staging.notzeke.com`. Production `tophat-financial` uses `https://notzeke.com`.
+2. Verify that the TopHat server runtime can look up Firebase Auth users and [sign custom tokens](https://firebase.google.com/docs/auth/admin/create-custom-tokens) with its own project's managed identity. Scope signing permission to the intended service account. Keep private keys out of the repository.
+3. Set the **staging** GitHub environment variable `NEXT_PUBLIC_NOTZEKE_SIGNIN=enabled` and rebuild. The deploy workflow passes it through build and deploy. Test a matched account, a different Google account and a revoked enrollment. Verify the matched UID and plan permissions before considering production.
+
+To roll back, remove `tophat` from the platform allowlist and rebuild TopHat without the variable. Revoking pilot access stops future exchanges. Existing TopHat sessions remain subject to [TopHat Firebase session controls](https://firebase.google.com/docs/auth/admin/manage-sessions).
+
 ## Product design
 
 Read the [Tophat Financial design system](docs/design-system.md) before changing the interface. It is the canonical standard for Art Deco styling, shared components, financial displays, interaction states and accessibility. Use the [review checklist](docs/design-system.md#review-checklist) for UI changes.
